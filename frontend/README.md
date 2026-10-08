@@ -87,8 +87,7 @@ GameAssistantSidebar class
 ### Quick Start
 1. **Start backend** (from project root)
    ```bash
-   cd backend/rpgagents
-   python main.py api
+   python -m uvicorn rpgagents.api:app --app-dir backend/rpgagents/src --host 127.0.0.1 --port 8000
    ```
 
 2. **Start frontend server**

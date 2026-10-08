@@ -22,7 +22,7 @@ from rpgagents.tools.game_search_tool import GameSearchTool
 
 
 def direct_search(game_name: str, query: str) -> str:
-    """Direct search using GameSearchTool - NO LLM CALLS (faster, free)"""
+    """Search and assess evidence through the CrewAI tool's string interface."""
     try:
         tool = GameSearchTool()
         return tool._run(game_name=game_name, query=query)
@@ -117,54 +117,10 @@ def run():
 
 
 def rag_then_format(game_name: str, query: str) -> str:
-    """
-    Two-step pipeline with strict role separation:
-      Step 1 — Pure RAG retrieval via GameSearchTool (ChromaDB → web fallback).
-               Zero LLM calls — no agent loop, no tool-calling decisions by LLM.
-      Step 2 — Groq LLM called exactly once with retrieved snippets to format
-               a clean answer. LLM receives pre-retrieved text; it cannot search.
-    Falls back to raw snippets if LLM formatting fails (rate limit, etc).
-    """
-    # ── Step 1: RAG retrieval — no LLM involved ─────────────────────────────
+    """Render validated source quotes without a second generative model pass."""
     logger.info(f"📚 RAG retrieval: '{query}' for '{game_name}'")
     tool = GameSearchTool()
-    raw_snippets = tool._run(game_name=game_name, query=query)
-
-    if not raw_snippets or raw_snippets.startswith("Error"):
-        logger.warning("RAG retrieval returned no usable results")
-        return raw_snippets or "No information found."
-
-    # ── Step 2: LLM for formatting only — receives snippets, cannot search ──
-    try:
-        from groq import Groq
-        client = Groq(api_key=os.getenv("GROQ_API_KEY"))
-
-        prompt = (
-            f"You are a concise RPG game guide assistant for {game_name}.\n"
-            f"Using ONLY the retrieved information below, answer the player's question "
-            f"in 2–4 sentences. End with 'Source: <url>' if a URL is present.\n"
-            f"Do NOT add any information not present in the snippets.\n\n"
-            f"Player question: {query}\n\n"
-            f"Retrieved information:\n{raw_snippets}\n\n"
-            f"Answer:"
-        )
-
-        response = client.chat.completions.create(
-            model="qwen/qwen3.6-27b",
-            messages=[{"role": "user", "content": prompt}],
-            temperature=0.2,
-            max_tokens=2048,
-        )
-        formatted = response.choices[0].message.content.strip()
-        # Strip <think>...</think> reasoning blocks (qwen reasoning model outputs these)
-        import re
-        formatted = re.sub(r"<think>.*?</think>", "", formatted, flags=re.DOTALL).strip()
-        logger.info(f"✅ LLM formatted answer ({len(formatted)} chars)")
-        return formatted
-
-    except Exception as e:
-        logger.warning(f"⚠️ LLM formatting failed ({e}), returning raw snippets")
-        return raw_snippets
+    return tool.search(game_name, query).answer()
 
 
 def crew_search(game_name: str, query: str):
@@ -188,8 +144,8 @@ def crew_search(game_name: str, query: str):
 def quick_search(game_name: str, query: str):
     """
     Primary API search path.
-    Retrieval: GameSearchTool (ChromaDB → web) — zero LLM.
-    Formatting: Groq LLM called once on already-retrieved snippets.
+    Retrieval: local candidates, one bounded evidence assessment, web if incomplete.
+    Answers contain only validated source quotes and mapped citations.
     """
     try:
         return rag_then_format(game_name, query)
@@ -371,10 +327,13 @@ if __name__ == "__main__":
             sys.exit(replay())
         elif command == "test":
             sys.exit(test())
+        elif command == "mcp":
+            from rpgagents.mcp_server import run as run_mcp
+
+            run_mcp()
         else:
             print(f"Unknown command: {command}")
-            print("Available commands: api, all, train, replay, test")
+            print("Available commands: api, all, train, replay, test, mcp")
             sys.exit(1)
 
     sys.exit(run())
-

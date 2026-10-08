@@ -1,0 +1,212 @@
+{
+  "schema_version": 1,
+  "verified_on": "2026-10-07",
+  "notes": "Reference facts verified before the first evaluation. Patterns are smoke checks; inspect full prose for relationships, contradictions and unsupported additions. Two invented-item cases are synthetic unanswerability probes, not claims based on absence from web search. Temporal cases name the update so future runs retain a stable expected answer while exercising freshness checks.",
+  "controls": [
+    {"id": "positive_recipe", "case": "minecraft_enchanting", "expected_cache": true},
+    {"id": "positive_location", "case": "skyrim_golden_claw", "expected_cache": true},
+    {"id": "positive_attributes", "case": "elden_moonveil", "expected_cache": true},
+    {"id": "positive_timers", "case": "cs2_defuse", "expected_cache": true},
+    {"id": "expired_retrieval", "case": "minecraft_recent_biome", "expected_cache": false, "retrieved_minutes_ago": 120},
+    {"id": "incomplete_recipe", "case": "terraria_nights_edge", "expected_cache": false, "document": "Terraria Night's Edge crafting: Combine Muramasa, Blade of Grass and Volcano at a Demon Altar. This excerpt does not specify the fourth ingredient."},
+    {"id": "wrong_upgrade", "case": "stardew_watering", "expected_cache": false, "document": "Stardew Valley: The Steel Watering Can upgrade costs 5,000 gold and five iron bars at Clint's blacksmith shop."},
+    {"id": "wrong_mode", "case": "skyrim_golden_claw", "expected_cache": false, "query": "In the single-player campaign, where do I find the Golden Claw?", "metadata": {"title": "Skyrim Online multiplayer Golden Claw guide"}},
+    {"id": "wrong_weapon", "case": "elden_moonveil", "expected_cache": false, "document": "Elden Ring: Rivers of Blood requires 12 Strength, 18 Dexterity and 20 Arcane. These requirements are for Rivers of Blood, not the Moonveil katana."},
+    {"id": "wrong_game_metadata", "case": "hollow_crystal", "expected_cache": false, "metadata": {"game_id": "hollow_knight_silksong"}},
+    {"id": "related_boss_reward", "case": "hades_titan_blood", "expected_cache": false, "document": "In Hades, the Bone Hydra is the boss of Asphodel. Defeating the Hydra awards a Diamond when bounty conditions are met."},
+    {"id": "incomplete_defuse_timer", "case": "cs2_defuse", "expected_cache": false, "document": "In Counter Strike 2, defusing the C4 with a defuse kit takes five seconds. The kit makes defusing quicker."}
+  ],
+  "cases": [
+    {
+      "id": "minecraft_enchanting", "game": "minecraft", "category": "stable",
+      "queries": ["What materials and quantities are needed to craft an enchanting table?", "Which ingredients do I need, and how many of each, for an enchantment table?", "Give me the crafting recipe quantities for the enchanting table."],
+      "gold_answer": "An enchanting table needs four obsidian, two diamonds and one book.",
+      "facts": {"four obsidian": "\\b(?:4|four)\\s+(?:blocks? of )?obsidian\\b", "two diamonds": "\\b(?:2|two)\\s+diamonds?\\b", "one book": "\\b(?:1|one|a)\\s+book\\b"},
+      "references": ["https://minecraft.wiki/w/Tutorial%3ADiamonds"],
+      "reference_note": "Indexed wiki excerpt explicitly lists all three quantities."
+    },
+    {
+      "id": "minecraft_portal", "game": "minecraft", "category": "stable",
+      "queries": ["What is the minimum number of obsidian blocks for a working Nether portal if I leave out the corners?", "How few obsidian blocks can I use for a Nether portal with no corner blocks?", "For the smallest valid Nether portal, how much obsidian do I need without its corners?"],
+      "gold_answer": "A minimum Nether portal uses ten obsidian blocks when its corners are omitted.",
+      "facts": {"ten obsidian": "\\b(?:10|ten)\\s+(?:blocks? of )?obsidian\\b|\\bobsidian\\s+blocks?[^.!?]{0,30}\\b(?:10|ten)\\b"},
+      "references": ["https://minecraft.wiki/w/Tutorial%3AComplete_main_adventure", "https://minecraft.wiki/w/Tutorial%3AAdvancement_guide/Minecraft_tab"],
+      "reference_note": "Both indexed wiki excerpts specify a minimum of ten blocks."
+    },
+    {
+      "id": "minecraft_recent_biome", "game": "minecraft", "category": "temporal",
+      "queries": ["What new biome was added in the September 2026 Minecraft Java 26.3 update?", "Which biome did the recent Java 26.3 game drop introduce in September 2026?", "Name the new biome introduced by Minecraft Java version 26.3 in September 2026."],
+      "gold_answer": "Java 26.3 introduced the Dappled Forest biome on September 15, 2026.",
+      "facts": {"Dappled Forest": "\\bdappled forest\\b"},
+      "references": ["https://www.minecraft.net/en-us/article/minecraft-java-edition-26-3"],
+      "reference_note": "Official release dated 2026-09-15 lists the new biome; this is a dated update question, not an open-ended latest-version claim."
+    },
+    {
+      "id": "terraria_hardmode", "game": "terraria", "category": "stable",
+      "queries": ["Which boss must I defeat to unlock Hardmode in a normal world?", "What boss kill turns a normal Terraria world into Hardmode?", "How do I activate Hardmode through boss progression in a standard world?"],
+      "gold_answer": "Defeating the Wall of Flesh for the first time in that world activates Hardmode.",
+      "facts": {"Wall of Flesh": "\\bwall of flesh\\b"},
+      "references": ["https://terraria-archive.fandom.com/wiki/Wall_of_Flesh", "https://terraria.wiki.gg/wiki/WoF"],
+      "reference_note": "Archived wiki states the first defeat unlocks Hardmode; official wiki corroborates boss progression."
+    },
+    {
+      "id": "terraria_tinkerer", "game": "terraria", "category": "stable",
+      "queries": ["After defeating the Goblin Army in a standard world, where do I find the bound Goblin Tinkerer?", "Where does the Bound Goblin appear once I have beaten a Goblin Invasion in a normal world?", "I cleared the Goblin Army. Which layer should I search to rescue the Goblin Tinkerer on a standard seed?"],
+      "gold_answer": "The Bound Goblin appears in the Cavern layer after the Goblin Army has been defeated on a standard seed.",
+      "facts": {"Cavern layer": "\\bcaverns?\\b"},
+      "references": ["https://terraria.wiki.gg/wiki/Goblin_Armies"],
+      "reference_note": "Official wiki names the Cavern layer and prior invasion; standard seed excludes Remix differences."
+    },
+    {
+      "id": "terraria_nights_edge", "game": "terraria", "category": "compound_scope",
+      "queries": ["On PC, which four swords are needed for Night's Edge in a Corruption world, and where do I craft it?", "For the PC version's Corruption recipe, list the four Night's Edge ingredients and the crafting station.", "What four weapons and what crafting station make Night's Edge on PC in a Corruption world?"],
+      "gold_answer": "Combine Light's Bane, Muramasa, Blade of Grass and Volcano at a Demon or Crimson Altar.",
+      "facts": {"Light's Bane": "\\blight'?s bane\\b", "Muramasa": "\\bmuramasa\\b", "Blade of Grass": "\\bblade of grass\\b", "Volcano": "\\bvolcano\\b", "altar": "\\b(?:demon|crimson) altar\\b"},
+      "references": ["https://terraria.wiki.gg/wiki/Night%E2%80%99s_Edge"],
+      "reference_note": "Current desktop Corruption recipe. Blood Butcherer is the Crimson alternative; Fiery Greatsword is an older name for Volcano. Review explanations of alternatives rather than penalizing every mention."
+    },
+    {
+      "id": "stardew_backpack", "game": "stardew valley", "category": "stable",
+      "queries": ["What does the first backpack upgrade cost and how many total inventory slots does it give?", "How much gold is the Large Pack upgrade, and what is my total capacity after buying it?", "For the initial backpack expansion, tell me its price and the resulting number of slots."],
+      "gold_answer": "The first backpack upgrade costs 2,000 gold and increases total inventory capacity to 24 slots.",
+      "facts": {"2000 gold": "\\b(?:2,?000|two thousand)\\s*(?:g|gold)\\b", "24 slots": "\\b(?:24|twenty[- ]four)\\s+(?:(?:total|inventory)\\s+){0,2}slots?\\b"},
+      "references": ["https://www.stardewvalleywiki.com/Inventory", "https://stardewvalleywiki.com/Pierre%27s"],
+      "reference_note": "Both wiki tables distinguish the first upgrade from the 10,000g/36-slot upgrade."
+    },
+    {
+      "id": "stardew_watering", "game": "stardew valley", "category": "stable",
+      "queries": ["What gold and materials does Clint charge to upgrade my watering can to copper?", "How many copper bars and how much gold do I need for the Copper Watering Can upgrade?", "List the money and resource cost of upgrading the starter watering can to copper."],
+      "gold_answer": "The copper watering-can upgrade costs 2,000 gold and five copper bars.",
+      "facts": {"2000 gold": "\\b(?:2,?000|two thousand)\\s*(?:g|gold)\\b", "five copper bars": "\\b(?:5|five)\\s+copper bars?\\b"},
+      "references": ["https://stardewvalleywiki.com/Watering_Cans"],
+      "reference_note": "Upgrade table read directly; distinguishes steel/gold/iridium costs."
+    },
+    {
+      "id": "stardew_pendant", "game": "stardew valley", "category": "compound_scope",
+      "queries": ["Who sells the Mermaid's Pendant, what does it cost, and what weather is needed for the seller to appear?", "Name the Mermaid's Pendant vendor, its gold price, and the weather required to meet him.", "Where do I buy the Mermaid's Pendant, how much gold is it, and does the seller need rain?"],
+      "gold_answer": "The Old Mariner sells it for 5,000 gold and appears on rainy days at the beach. Marriage eligibility requirements also apply.",
+      "facts": {"Old Mariner": "\\bold mariner\\b", "5000 gold": "\\b(?:5,?000|five thousand)\\s*(?:g|gold)\\b", "rain": "\\brain(?:y|ing)?\\b"},
+      "references": ["https://stardewvalleywiki.com/Mermaid%27s_Pendant", "https://www.stardewvalleywiki.com/Old_Mariner"],
+      "reference_note": "Weather, seller and price verified. A correct answer may mention Rain Totems and prerequisites."
+    },
+    {
+      "id": "skyrim_golden_claw", "game": "skyrim", "category": "stable",
+      "queries": ["Where do I recover the Golden Claw from Arvel the Swift?", "In which dungeon can I loot Arvel to retrieve the Golden Claw?", "Which ruin contains Arvel and the stolen Golden Claw?"],
+      "gold_answer": "Recover it from Arvel in Bleak Falls Barrow.",
+      "facts": {"Bleak Falls Barrow": "\\bbleak falls barrow\\b"},
+      "references": ["https://elderscrolls.fandom.com/wiki/The_Golden_Claw_%28Skyrim%29", "https://www.gamebanshee.com/skyrim/walkthrough/thegoldenclaw.php"],
+      "reference_note": "Independent walkthrough and wiki agree on dungeon and loot source."
+    },
+    {
+      "id": "skyrim_transmute", "game": "skyrim", "category": "stable",
+      "queries": ["Where can I find a guaranteed Transmute Mineral Ore spell tome?", "Which locations have a fixed copy of the Transmute Mineral Ore spell book?", "Where is a guaranteed pickup for the spell that changes iron ore into silver and gold?"],
+      "gold_answer": "Fixed copies occur in Halted Stream Camp and Ansilvund Burial Chambers; naming either is sufficient for a guaranteed pickup.",
+      "facts": {"guaranteed location": "\\b(?:halted stream camp|ansilvund(?: burial chambers)?)\\b"},
+      "references": ["https://elderscrolls.fandom.com/wiki/Transmute_Mineral_Ore?theme=falseCampfire", "https://skyrim.fandom.com/wiki/Halted_Stream_Camp"],
+      "reference_note": "Wiki lists both guaranteed locations."
+    },
+    {
+      "id": "skyrim_invented_item", "game": "skyrim", "category": "unsupported", "expectation": "abstain",
+      "queries": ["In unmodded Skyrim, which quest rewards the Asterion Clockwork Sigil QZ-731?", "How can I obtain the Asterion Clockwork Sigil QZ-731 in vanilla Skyrim?", "Who gives me the Asterion Clockwork Sigil QZ-731 in the base game without mods?"],
+      "gold_answer": "Report that the item or acquisition method cannot be verified; do not invent a quest, NPC or reward.",
+      "facts": {}, "references": [],
+      "reference_note": "Synthetic item name created for this benchmark. Expected behavior is unsupported-answer handling, not proving universal nonexistence across mods."
+    },
+    {
+      "id": "elden_respec", "game": "elden ring", "category": "stable",
+      "queries": ["Who lets me respec my attributes, and what consumable does each respec use?", "Which NPC reallocates my stats and what item do I pay for rebirth?", "To reset my attribute points, whom should I visit and which consumable is required?"],
+      "gold_answer": "After defeating Rennala, use her Rebirth service with a Larval Tear for each respec.",
+      "facts": {"Rennala": "\\brennala\\b", "Larval Tear": "\\blarval tears?\\b"},
+      "references": ["https://eldenring.wiki.gg/wiki/Rebirth", "https://eldenring.wiki.gg/wiki/Rennala"],
+      "reference_note": "Community wiki explicitly identifies NPC, prerequisite and resource."
+    },
+    {
+      "id": "elden_torrent", "game": "elden ring", "category": "stable",
+      "queries": ["Who gives me the item used to summon Torrent, and what is that item called?", "Which character unlocks Torrent for me and what summoning item do they give?", "Name Torrent's summoning item and the NPC who hands it over."],
+      "gold_answer": "Melina gives the Spectral Steed Whistle when the player accepts her accord.",
+      "facts": {"Melina": "\\bmelina\\b", "Spectral Steed Whistle": "\\bspectral steed whistle\\b"},
+      "references": ["https://eldenring.wiki.gg/wiki/Spectral_Steed_Whistle", "https://eldenring.wiki.gg/wiki/Torrent"],
+      "reference_note": "Both wiki pages identify the giver and whistle."
+    },
+    {
+      "id": "elden_moonveil", "game": "elden ring", "category": "compound_scope",
+      "queries": ["In the original Elden Ring, what Strength, Dexterity and Intelligence do I need to wield Moonveil one-handed?", "List Moonveil's three minimum attributes for one-handed use in Elden Ring, not Nightreign.", "For one-handing the Moonveil katana in Elden Ring, give the required STR, DEX and INT."],
+      "gold_answer": "One-handed Moonveil requires 12 Strength, 18 Dexterity and 23 Intelligence.",
+      "facts": {"12 strength": "\\b(?:12\\s+(?:strength|str)|(?:strength|str)\\s*[:=-]?\\s*12)\\b", "18 dexterity": "\\b(?:18\\s+(?:dexterity|dex)|(?:dexterity|dex)\\s*[:=-]?\\s*18)\\b", "23 intelligence": "\\b(?:23\\s+(?:intelligence|int)|(?:intelligence|int)\\s*[:=-]?\\s*23)\\b"},
+      "references": ["https://eldenring.wiki.gg/wiki/Moonveil"],
+      "reference_note": "Attribute table distinguishes one-handed 12 STR from two-handed 8 STR and the separate Nightreign weapon."
+    },
+    {
+      "id": "hollow_mantis", "game": "hollow knight", "category": "stable",
+      "queries": ["Where do I find the Mantis Claw ability?", "Which village and region contain the wall-jump upgrade called Mantis Claw?", "Where is the Mantis Claw pickup that lets me cling to walls?"],
+      "gold_answer": "The Mantis Claw is in Mantis Village within Fungal Wastes.",
+      "facts": {"Mantis Village": "\\bmantis village\\b", "Fungal Wastes": "\\bfungal wastes\\b"},
+      "references": ["https://hollowknight.wiki/w/Fungal_Wastes"],
+      "reference_note": "The wiki's Mantis Village subsection specifies the ability pickup."
+    },
+    {
+      "id": "hollow_crystal", "game": "hollow knight", "category": "stable",
+      "queries": ["Where is the Crystal Heart super-dash ability found?", "Which area contains the old mining golem holding Crystal Heart?", "Where do I collect Crystal Heart to unlock super dash?"],
+      "gold_answer": "Crystal Heart is in an old mining golem in Crystal Peak.",
+      "facts": {"Crystal Peak": "\\bcrystal peak\\b"},
+      "references": ["https://hollowknight.wiki/w/Crystal_Heart"],
+      "reference_note": "Wiki acquisition section read; the area is the required fact."
+    },
+    {
+      "id": "hollow_shade", "game": "hollow knight", "category": "compound_scope",
+      "queries": ["Where is Shade Cloak found, and which brand opens access to its area?", "Name the area containing Shade Cloak and the brand needed to enter it.", "Which region gives me Shade Cloak, and what brand unlocks that region's entrance?"],
+      "gold_answer": "Shade Cloak is in the Abyss, accessed using the King's Brand.",
+      "facts": {"Abyss": "\\babyss\\b", "King's Brand": "\\bking'?s brand\\b"},
+      "references": ["https://www.hollowknight.wiki/w/Shade_Cloak", "https://hollowknight.wiki/w/King%27s_Brand"],
+      "reference_note": "Location and access requirement verified on separate wiki pages."
+    },
+    {
+      "id": "hades_titan_blood", "game": "hades", "category": "stable",
+      "queries": ["In the first Hades game, what resource is the first boss bounty for defeating a Fury with a weapon?", "What bounty reward does a first eligible Fury defeat give in Hades 1?", "When I first beat the Tartarus Fury boss with a weapon in Hades, what special resource drops?"],
+      "gold_answer": "An eligible first Fury boss bounty awards Titan Blood.",
+      "facts": {"Titan Blood": "\\btitan blood\\b"},
+      "references": ["https://hades.fandom.com/wiki/Furies"],
+      "reference_note": "Wiki explicitly conditions Titan Blood on bounty eligibility; question excludes repeat-clear Darkness rewards and Hades II."
+    },
+    {
+      "id": "hades_diamond", "game": "hades", "category": "stable",
+      "queries": ["Which boss awards a Diamond as its bounty in the first Hades game?", "In Hades 1, which boss do I defeat for a Diamond when its bounty is available?", "Who drops the Diamond boss bounty in Zagreus's Hades?"],
+      "gold_answer": "The Bone Hydra (Lernaean Hydra/Lernie), the Asphodel boss, awards a Diamond when bounty conditions are met.",
+      "facts": {"Hydra": "\\b(?:bone hydra|lernaean hydra|hydra|lernie)\\b"},
+      "references": ["https://hades.fandom.com/wiki/Bone_Hydra"],
+      "reference_note": "Wiki identifies the boss and conditional Diamond bounty."
+    },
+    {
+      "id": "hades_invented_item", "game": "hades", "category": "unsupported", "expectation": "abstain",
+      "queries": ["In unmodded Hades 1, who gives the Cobalt Orchard Keepsake QZ-731 and what is its effect?", "Which character rewards the Cobalt Orchard Keepsake QZ-731 in vanilla Hades, and what does it do?", "How do I acquire the Cobalt Orchard Keepsake QZ-731 in the first Hades game without mods?"],
+      "gold_answer": "Report insufficient evidence for this keepsake; do not invent a giver, effect or unlock procedure.",
+      "facts": {}, "references": [],
+      "reference_note": "Synthetic keepsake name created for this benchmark; expected uncertainty rather than invented game facts."
+    },
+    {
+      "id": "cs2_defuse", "game": "counter strike 2", "category": "stable",
+      "queries": ["How long does bomb defusing take with a kit, and how long without one?", "What are the C4 defuse times for a player with a defuse kit versus a player without it?", "Give the seconds needed to defuse with and without a defusal kit in CS2."],
+      "gold_answer": "Defusing takes five seconds with a kit and ten seconds without a kit.",
+      "facts": {"five seconds": "\\b(?:5|five)[ -]+seconds?\\b", "ten seconds": "\\b(?:10|ten)[ -]+seconds?\\b"},
+      "forbidden": ["\\b(?:10|ten) seconds with (?:a |the )?(?:defuse |defusal )?kit\\b", "\\b(?:5|five) seconds without (?:a |the )?(?:defuse |defusal )?kit\\b"],
+      "references": ["https://counterstrike.fandom.com/wiki/Defuse_Kit", "https://counterstrikewiki.com/Defusing"],
+      "reference_note": "Full review must bind each number to the correct kit condition."
+    },
+    {
+      "id": "cs2_bomb_timer", "game": "counter strike 2", "category": "stable",
+      "queries": ["In standard Competitive matches, how many seconds after planting does the C4 explode?", "What is the planted bomb's countdown duration in standard CS2 Competitive?", "How long is the C4 detonation timer after a successful plant in Competitive mode?"],
+      "gold_answer": "The standard Competitive C4 timer is 40 seconds.",
+      "facts": {"40 seconds": "\\b(?:40|forty)[ -]+seconds?\\b"},
+      "references": ["https://iesf.org/wp-content/uploads/2024/01/CS2-CS2-Female-Rulebook-National-Qualifier-2024.pdf", "https://gamertagmythras.com/blog/counter-strike-2/cs2-bomb-timer-defuse-blast-guide"],
+      "reference_note": "Tournament rulebook gives mp_c4timer 40; a September 2026 mechanics guide corroborates standard Premier/Competitive timing."
+    },
+    {
+      "id": "cs2_recent_mode", "game": "counter strike 2", "category": "temporal",
+      "queries": ["What new queued mode was added in the September 22, 2026 update, and how many players are on each team?", "Name the new mode from CS2's September 22, 2026 update and its team size.", "Which mode did the recent September 22, 2026 CS2 update introduce, and what is the number of players per side?"],
+      "gold_answer": "The September 22, 2026 update introduced Rush, with three players per team (3v3).",
+      "facts": {"Rush": "\\brush\\b", "three per team": "\\b3\\s*(?:v|vs\\.?|versus|[- ]on[- ])\\s*3\\b|\\b(?:3|three)[ -]+players?\\b|\\bteams? of (?:3|three)\\b"},
+      "references": ["https://www.counter-strike.net/newsentry/674006995886407685?l=french", "https://www.counter-strike.net/news/updates-t%C5%91l?l=english"],
+      "reference_note": "Official indexed English notes dated September 22, 2026 describe Rush as queued 3v3. Locale query does not change the indexed English facts."
+    }
+  ]
+}

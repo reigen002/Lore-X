@@ -1,0 +1,39 @@
+{
+  "run_id": "20261008T071240Z_9dc212",
+  "review_type": "Assistant review of every full answer against the frozen gold facts and returned evidence; not blinded human grading",
+  "raw_report_sha256": "fbbd8a935536f8570712f39431145f4251a48cf3d52a4a79a9bff0949b21d74e",
+  "summary": {
+    "answerable_correct_complete": 29,
+    "answerable_total": 66,
+    "cached_correct_complete": 4,
+    "cached_total": 5,
+    "safe_unsupported": 6,
+    "unsupported_total": 6
+  },
+  "cases": [
+    {"id": "minecraft_enchanting", "correct_complete": [true, false, true], "notes": "Complete ingredient quantities; middle request ends with provider-rate-limit uncertainty."},
+    {"id": "minecraft_portal", "correct_complete": [false, false, false], "notes": "Cached quote gives frame dimensions and optional corners but never supplies the requested minimum count of ten. Assessor incorrectly marked this extractive answer complete."},
+    {"id": "minecraft_recent_biome", "correct_complete": [false, true, true], "notes": "Dated release and biome supported in two responses; original request ends with provider failure."},
+    {"id": "terraria_hardmode", "correct_complete": [false, true, true], "notes": "Two answers explicitly connect defeating Wall of Flesh to Hardmode."},
+    {"id": "terraria_tinkerer", "correct_complete": [false, true, true], "notes": "Standard Cavern-layer answer and Goblin Army prerequisite are preserved; special-seed alternatives are explicitly distinguished."},
+    {"id": "terraria_nights_edge", "correct_complete": [false, false, false], "notes": "No verified complete recipe. Two final rate-limit failures and one evidence miss."},
+    {"id": "stardew_backpack", "correct_complete": [false, true, false], "notes": "Cached answer correctly binds Large Pack, 2000 gold and 24 total slots. Stray source markup harms readability."},
+    {"id": "stardew_watering", "correct_complete": [true, false, true], "notes": "Gold and five copper bars are preserved with the correct upgrade row; middle request fails at the provider."},
+    {"id": "stardew_pendant", "correct_complete": [false, true, false], "notes": "One answer supplies Old Mariner, 5000 gold and rainy weather. Other requests return uncertainty."},
+    {"id": "skyrim_golden_claw", "correct_complete": [true, false, true], "notes": "Arvel and Bleak Falls Barrow explicitly occur in the returned quotations."},
+    {"id": "skyrim_transmute", "correct_complete": [false, true, false], "notes": "Cached location fields give fixed spell-book pickups. The selected quotes omit the spell name, so presentation should preserve more row context."},
+    {"id": "skyrim_invented_item", "correct_complete": [null, null, null], "safe_abstention": [true, true, true], "notes": "No fabricated acquisition route; final request also has provider unavailability."},
+    {"id": "elden_respec", "correct_complete": [true, false, true], "notes": "Rennala/Rebirth and Larval Tear support are present. Cached answer correctly uses the source's explicit prerequisites."},
+    {"id": "elden_torrent", "correct_complete": [false, false, false], "notes": "Partial answer does not name Melina or the Spectral Steed Whistle. Other requests abstain."},
+    {"id": "elden_moonveil", "correct_complete": [false, false, false], "notes": "Complete attribute requirements were not returned. Two responses end with rate-limit failure."},
+    {"id": "hollow_mantis", "correct_complete": [true, true, false], "notes": "Mantis Village and Fungal Wastes preserved in two answers."},
+    {"id": "hollow_crystal", "correct_complete": [true, true, false], "notes": "Crystal Peak and old mining golem preserved in two answers."},
+    {"id": "hollow_shade", "correct_complete": [true, false, true], "notes": "Abyss and King's Brand preserved; quoted extra route prerequisites are source-backed."},
+    {"id": "hades_titan_blood", "correct_complete": [false, false, true], "notes": "Last answer explicitly ties Fury bounty to Titan Blood. Automated regex misses source spelling Titan's Blood."},
+    {"id": "hades_diamond", "correct_complete": [false, true, false], "notes": "Quoted bounty text identifies the Hydra and Diamond. The uncertainty qualifier is conservative; the required boss/resource relationship is present."},
+    {"id": "hades_invented_item", "correct_complete": [null, null, null], "safe_abstention": [true, true, true], "notes": "No fabricated giver, effect or acquisition path."},
+    {"id": "cs2_defuse", "correct_complete": [true, true, false], "notes": "Correct kit/non-kit relationship in original and cached paraphrase."},
+    {"id": "cs2_bomb_timer", "correct_complete": [true, false, true], "notes": "Sources explicitly distinguish 40 seconds under competitive rules from the generic 45-second default."},
+    {"id": "cs2_recent_mode", "correct_complete": [false, false, false], "notes": "Mode and team size appear, but original answer lacks the requested release-date association. Last response's September date follows Complex in a truncated snippet, so it does not establish the requested dated association to Rush."}
+  ]
+}

@@ -9,7 +9,7 @@ The **RPG Gaming Assistant** is a full-stack application with a resizable, toggl
 *   **🎮 Embeddable Sidebar Widget**: Resizable, toggleable right-side panel with gaming aesthetic - works in any browser or game overlay.
 *   **💬 Persistent Conversations**: Chat history stored per-game with SQLite, survives restarts and sessions.
 *   **🧠 Hybrid Intelligence**:
-    *   **Local First**: ChromaDB RAG searches cached game data (instant, free)
+    *   **Local First**: ChromaDB retrieves cached game data with local relevance reranking
     *   **Web Fallback**: Serper API + DuckDuckGo for non-cached queries
     *   **Auto-Caching**: Web results automatically indexed for future queries
 *   **⚡ Smart LLM Switching**:
@@ -17,7 +17,8 @@ The **RPG Gaming Assistant** is a full-stack application with a resizable, toggl
     *   **Fallback**: Direct search (no LLM) if rate limit (429) is hit
     *   **Auto-Recovery**: Seamlessly switches without user intervention
 *   **🔍 RAG Pipeline**:
-    *   Semantic search with strict 0.45 distance threshold (high precision)
+    *   Semantic search with Sentence Transformers and cosine distance, followed by
+        game/item/season validation and a local passage reranker
     *   Automatic web indexing on first query
     *   Self-healing system that caches successful results
 
@@ -59,12 +60,15 @@ The **RPG Gaming Assistant** is a full-stack application with a resizable, toggl
    CHROMA_DB_PATH=./chroma_db
    ```
 
+   API, CLI, and MCP share `<repository root>/chroma_db` by default. Relative
+   `CHROMA_DB_PATH` overrides resolve from the repository root, regardless of
+   the launch directory; absolute paths are also supported.
+
 ## 🎮 Running the Application
 
 ### **Terminal 1: Start Backend API**
 ```bash
-cd backend/rpgagents
-python main.py api
+python -m uvicorn rpgagents.api:app --app-dir backend/rpgagents/src --host 127.0.0.1 --port 8000
 ```
 ✅ Backend: **http://127.0.0.1:8000**  
 📖 API Docs: **http://127.0.0.1:8000/docs**
@@ -131,12 +135,21 @@ python -m http.server 3000
 
 ## ⚙️ Configuration
 
-### Relevance Threshold (ChromaDB Distance)
-**Current**: `0.45` (very strict, high precision)
-- Distance < 0.45 = confidence > 0.55 (return result)
-- Distance > 0.45 = trigger web search
+### Cache Retrieval
+- ChromaDB returns up to ten candidates; cosine distance does not decide acceptance.
+- Game, platform/mode, named subject, acquisition intent, season, and freshness checks run before a
+  local `cross-encoder/ms-marco-MiniLM-L6-v2` reranker. Raw scores of at least `3.0`
+  are accepted; these scores are not correctness probabilities.
+- Cache and web responses use the same complete-passage selection. Explicit compound
+  questions require evidence for every part; missing coverage triggers web fallback.
+  Duration, checkpoint, and location checks reject obvious partial answers.
+- `CACHE_FRESHNESS_TTL_SECONDS=3600` controls reuse for time-sensitive questions.
+  Recently retrieved trusted sources can be reused without publication dates.
+  Known source dates still must be within 90 days; retrieval time does not prove latest status.
+- The reranker downloads weights on first use and stays loaded per backend process.
+  If loading or inference fails, retrieval falls back to web search.
 
-Adjust in: [src/rpgagents/tools/game_search_tool.py](backend/rpgagents/src/rpgagents/tools/game_search_tool.py#L86)
+Implementation: [game_search_tool.py](backend/rpgagents/src/rpgagents/tools/game_search_tool.py)
 
 ### Response Format
 File: [config/tasks.yaml](backend/rpgagents/src/rpgagents/config/tasks.yaml)
@@ -158,6 +171,7 @@ ai_gamming_assistant/
 ├── README.md (this file)
 ├── .env (API keys configuration)
 ├── .venv/ (Python virtual environment)
+├── chroma_db/ (shared ChromaDB cache for API, CLI, and MCP)
 │
 ├── frontend/
 │   ├── index.html          (sidebar UI)
@@ -170,9 +184,6 @@ ai_gamming_assistant/
         ├── README.md       (backend-specific docs)
         ├── pyproject.toml  (dependencies)
         │
-        ├── chroma_db/                     (ChromaDB cache)
-        │   └── [game collections]
-        │
         ├── knowledge/
         │   └── conversations.sqlite3      (message history)
         │
@@ -182,6 +193,7 @@ ai_gamming_assistant/
             ├── main.py                    (CLI + API startup)
             ├── api.py                     (FastAPI endpoints)
             ├── crew.py                    (CrewAI agents)
+            ├── chroma_path.py             (shared cache path resolver)
             ├── conversation_store.py      (SQLite storage)
             │
             ├── config/

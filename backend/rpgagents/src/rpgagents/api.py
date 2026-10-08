@@ -4,7 +4,7 @@ import os
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel
 
 from rpgagents.conversation_store import ConversationStore
@@ -29,6 +29,12 @@ app.add_middleware(
 )
 
 conversation_store = ConversationStore()
+
+
+@app.get("/", include_in_schema=False)
+def root():
+    return RedirectResponse(url="/docs")
+
 
 class QueryRequest(BaseModel):
     game_name: str
@@ -76,7 +82,7 @@ class ChatResponse(BaseModel):
 
 @app.get("/health")
 def health_check():
-    return {"status": "online", "model": "groq/qwen/qwen3.6-27b", "version": "2.0.0"}
+    return {"status": "online", "model": "groq/qwen/qwen3.8-27b", "version": "2.0.0"}
 
 
 @app.get("/widget")

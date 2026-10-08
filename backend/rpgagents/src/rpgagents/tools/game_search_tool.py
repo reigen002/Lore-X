@@ -1,11 +1,44 @@
 """Local game documentation search tool with optional caching"""
 from crewai.tools import BaseTool
 from pydantic import BaseModel, Field, PrivateAttr
+from datetime import datetime, timedelta, timezone
 import chromadb
 import os
 import logging
+import re
+from functools import lru_cache
+from hashlib import sha256
+from typing import ClassVar
+from uuid import uuid4
+
+from rpgagents.chroma_path import get_chroma_db_path
+from rpgagents.tools.evidence import (
+    matches_named_subject, matches_scope, passage_windows,
+)
+from rpgagents.tools.answer_evidence import (
+    EvidenceAssessment, EvidencePassage, RetrievalResult, assess_evidence,
+)
+from rpgagents.tools.web_search_tool import (
+    is_relevant_source, is_time_sensitive_query, parse_source_date,
+    is_item_discovery_query, has_item_reward_evidence,
+    is_boosting_service_title,
+    is_trusted_source, normalize_search_query, SEARCH_STOPWORDS,
+)
 
 logger = logging.getLogger(__name__)
+
+
+@lru_cache(maxsize=1)
+def _get_cache_reranker():
+    """Load the local passage ranker once per backend process, on first use."""
+    from sentence_transformers import CrossEncoder
+    from torch.nn import Identity
+
+    return CrossEncoder(
+        "cross-encoder/ms-marco-MiniLM-L6-v2", device="cpu",
+        max_length=512, activation_fn=Identity(),
+    )
+
 
 class GameSearchInput(BaseModel):
     game_name: str = Field(description="Full game name (e.g., 'Hollow Knight', 'Elden Ring')")
@@ -23,10 +56,21 @@ class GameSearchTool(BaseTool):
     )
     args_schema: type[BaseModel] = GameSearchInput
 
-    # Max characters per snippet shown to the agent
-    _SNIPPET_LIMIT: int = 300
-    # Max number of snippets to return (keeps agent context tight)
-    _MAX_SNIPPETS: int = 3
+    _CACHE_CANDIDATES: ClassVar[int] = 30
+    _ASSESSMENT_PASSAGES: ClassVar[int] = 12
+    _CHROMA_DISTANCE_SPACE: ClassVar[str] = "cosine"
+    # ponytail: source-age heuristic; season/date context still must support a latest claim.
+    _SOURCE_FRESHNESS_WINDOW: ClassVar[timedelta] = timedelta(days=90)
+    _FRESHNESS_EVIDENCE: ClassVar[tuple[str, ...]] = (
+        "released",
+        "release",
+        "introduced",
+        "launched",
+        "added",
+        "available",
+        "patch",
+        "season",
+    )
 
     _chroma_client: chromadb.PersistentClient = PrivateAttr()
     _embeddings: object = PrivateAttr()
@@ -35,7 +79,7 @@ class GameSearchTool(BaseTool):
         super().__init__(**data)
 
         # Initialize ChromaDB
-        db_path = os.getenv("CHROMA_DB_PATH", "./chroma_db")
+        db_path = get_chroma_db_path()
         self._chroma_client = chromadb.PersistentClient(path=db_path)
 
         # Initialize embeddings (using sentence-transformers for local, free embeddings)
@@ -48,28 +92,219 @@ class GameSearchTool(BaseTool):
             logger.warning(f"Failed to load embeddings: {e}")
             self._embeddings = None
 
-    @staticmethod
-    def _is_nav_chunk(text: str) -> bool:
-        """Return True if text looks like a wiki navigation menu, not article prose."""
-        import re
-        # Strip whitespace and count characters
-        stripped = text.strip()
-        if len(stripped) < 80:
-            return True  # Too short to be useful prose
-        # Nav menus have many consecutive UppercaseWord tokens with no sentence structure
-        # e.g. "WorldWorld InformationLocationsGreymane Camp..."
-        # Heuristic: if >40% of 'words' are CamelCase/AllCaps and there are no sentence-ending chars
-        words = re.findall(r'[A-Za-z]+', stripped)
-        if not words:
+        for collection in list(self._chroma_client.list_collections()):
+            self._get_collection(collection.name)
+
+    @classmethod
+    def _is_freshness_query(cls, query: str) -> bool:
+        return is_time_sensitive_query(query)
+
+    @classmethod
+    def _needs_current_status(cls, query: str) -> bool:
+        query = normalize_search_query(query)
+        if re.search(r"\b(?:latest|current|today|this season|this patch)\b", query, re.I):
             return True
-        upper_words = sum(1 for w in words if w[0].isupper() and len(w) > 2)
-        has_sentence = bool(re.search(r'[.!?]', stripped))
-        nav_ratio = upper_words / len(words)
-        # Nav if >60% uppercase-starting words AND no sentence punctuation
-        return nav_ratio > 0.60 and not has_sentence
+        dated = re.search(r"\b(?:20\d{2}|season\s+\d+|version\s+\d+(?:\.\d+)*|java\s+\d+(?:\.\d+)*)\b", query, re.I)
+        return cls._is_freshness_query(query) and not dated
+
+    @classmethod
+    def _has_freshness_evidence(cls, text: str) -> bool:
+        text_lower = text.lower()
+        return any(term in text_lower for term in cls._FRESHNESS_EVIDENCE)
+
+    @staticmethod
+    def _is_trusted_cached_source(source: str, game_name: str = "", text: str = "") -> bool:
+        """Use the same gaming-source validation as fresh web results."""
+        if not source.lower().startswith(("http://", "https://")):
+            return True
+        return is_relevant_source(source, game_name, text)
+
+    @classmethod
+    def _cache_is_current(cls, metadata: dict) -> bool:
+        now = datetime.now(timezone.utc)
+        retrieved = parse_source_date(metadata.get("retrieved_at"))
+        try:
+            ttl = max(0, int(os.getenv("CACHE_FRESHNESS_TTL_SECONDS", "3600")))
+        except ValueError:
+            logger.warning("Invalid CACHE_FRESHNESS_TTL_SECONDS; using 3600 seconds")
+            ttl = 3600
+        if not retrieved or not timedelta(0) <= now - retrieved < timedelta(seconds=ttl):
+            return False
+        source_value = metadata.get("updated_at") or metadata.get("published_at")
+        if not source_value:
+            return is_trusted_source(metadata.get("source", ""))
+        source_date = parse_source_date(source_value)
+        return bool(source_date and timedelta(0) <= now - source_date <= cls._SOURCE_FRESHNESS_WINDOW)
+
+    @staticmethod
+    def _requested_item(query: str) -> str | None:
+        """Recognize short named-item phrases without treating 'new boost' as a name."""
+        match = re.search(
+            r"\b((?:[\w'-]+\s+){1,5})(boost|skin|weapon|item|mount|pet|staff|sword|rifle|shield|talisman)\b",
+            query.lower(),
+        )
+        if not match:
+            return None
+        generic = SEARCH_STOPWORDS | {
+            "do", "does", "did", "i", "we", "you", "can", "could", "should", "my",
+            "get", "obtain", "unlock", "acquire", "earn", "find", "new", "latest",
+            "current", "this", "that", "a", "best", "free", "me", "please",
+        }
+        words = match.group(1).split()
+        # Only the contiguous name immediately before the item type is binding.
+        name = []
+        for word in reversed(words):
+            if word in generic:
+                break
+            name.insert(0, word)
+        return " ".join(name + [match.group(2)]) if name else None
+
+    @staticmethod
+    def _rerank_scores(query: str, passages: list[str]) -> list[float]:
+        scores = _get_cache_reranker().predict(
+            [(query, passage) for passage in passages], show_progress_bar=False,
+        )
+        return [float(score) for score in scores]
+
+    def _cached_snippets(self, game_name: str, query: str, results: dict) -> list[str]:
+        passages = self._candidate_passages(game_name, query, results, cached=True)
+        assessment = assess_evidence(game_name, query, passages, needs_current=self._needs_current_status(query))
+        if not assessment.complete:
+            return []
+        result = RetrievalResult(game_name, query, "cache", assessment)
+        return [f"{quote}\n   — Source: {p.source}" for quote, p in result._supported_quotes()]
+
+    def _candidate_passages(self, game_name: str, query: str, results: dict, *, cached: bool) -> list[EvidencePassage]:
+        """Keep a bounded, diverse evidence pool; relevance alone never authorizes reuse."""
+        fresh_query = self._is_freshness_query(query)
+        requested_season = re.search(r"\bseason\s+(\d+)\b", query, re.IGNORECASE)
+        requested_item = self._requested_item(query)
+        acquisition = bool(re.search(r"\b(get|obtain|unlock|acquire|earn)\b", query, re.IGNORECASE))
+        item_question = is_item_discovery_query(query) or (requested_item and acquisition)
+        expected_game = game_name.lower().replace(" ", "_").replace("-", "_")
+        candidates = []
+        for doc, distance, meta in zip(
+            results["documents"][0], results["distances"][0], results["metadatas"][0],
+        ):
+            if not doc:
+                continue
+            meta = meta or {}
+            source = meta.get("source", "local cache")
+            passage = f"{meta.get('title', '')}\n{doc}"
+            if meta.get("game_id", expected_game) != expected_game:
+                continue
+            if not self._is_trusted_cached_source(source, game_name, passage):
+                continue
+            if not matches_scope(query, meta.get("title", ""), source, doc):
+                continue
+            if cached and fresh_query and not self._cache_is_current(meta):
+                logger.info("Refreshing expired, invalid, or unverified source: %s", source)
+                continue
+            if requested_item and not re.search(rf"\b{re.escape(requested_item)}\b", passage, re.IGNORECASE):
+                continue
+            season = str(meta.get("season", ""))
+            if requested_season and season and season != requested_season.group(1):
+                continue
+            if item_question and (not has_item_reward_evidence(doc) or is_boosting_service_title(meta.get("title", ""))):
+                continue
+            if fresh_query and not self._has_freshness_evidence(doc):
+                continue
+            for window in passage_windows(doc):
+                if not matches_named_subject(query, window):
+                    continue
+                passage_id = sha256(f"{source}\n{window}".encode("utf-8")).hexdigest()[:24]
+                candidates.append(EvidencePassage(passage_id, window, source, meta.get("title", ""), dict(meta)))
+        candidates = list({p.id: p for p in candidates}.values())
+        if fresh_query and not requested_season:
+            seasons = [int(p.metadata['season']) for p in candidates if str(p.metadata.get('season', '')).isdigit()]
+            if seasons:
+                candidates = [p for p in candidates if not str(p.metadata.get('season', '')).isdigit()
+                              or int(p.metadata['season']) == max(seasons)]
+        if not candidates:
+            return []
+        try:
+            scores = self._rerank_scores(f"{game_name}: {query}", [f"{p.title}\n{p.text}" for p in candidates])
+            if len(scores) != len(candidates):
+                raise ValueError("Reranker returned an incomplete ranking")
+            candidates = [p for _, p in sorted(zip(scores, candidates), key=lambda pair: pair[0], reverse=True)]
+        except Exception as exc:
+            logger.warning("Evidence reranker unavailable: %s", exc)
+            if cached:
+                return []
+            # Fresh candidates still need assessment if local ranking fails.
+        selected = []
+        sources = set()
+        for passage in candidates:
+            if passage.source not in sources:
+                selected.append(passage)
+                sources.add(passage.source)
+        selected.extend(p for p in candidates if p not in selected)
+        return selected[:self._ASSESSMENT_PASSAGES]
+
+    def _get_collection(self, collection_name: str):
+        """Return a cosine-distance collection, migrating legacy collections once."""
+        existing_names = {
+            collection.name for collection in self._chroma_client.list_collections()
+        }
+        if collection_name not in existing_names:
+            return self._chroma_client.create_collection(
+                name=collection_name,
+                embedding_function=self._embeddings,
+                metadata={"hnsw:space": self._CHROMA_DISTANCE_SPACE},
+            )
+
+        collection = self._chroma_client.get_collection(
+            name=collection_name,
+            embedding_function=self._embeddings,
+        )
+        if collection.metadata and collection.metadata.get(
+            "hnsw:space"
+        ) == self._CHROMA_DISTANCE_SPACE:
+            return collection
+
+        logger.info(
+            f"Migrating '{collection_name}' to "
+            f"{self._CHROMA_DISTANCE_SPACE} distance"
+        )
+        data = collection.get(include=["documents", "metadatas"])
+        temporary_name = f"{collection_name}_cosine_{uuid4().hex[:8]}"
+        migrated = self._chroma_client.create_collection(
+            name=temporary_name,
+            embedding_function=self._embeddings,
+            metadata={"hnsw:space": self._CHROMA_DISTANCE_SPACE},
+        )
+        if data["ids"]:
+            migrated.add(
+                ids=data["ids"],
+                documents=data["documents"],
+                metadatas=data["metadatas"],
+            )
+
+        self._chroma_client.delete_collection(collection_name)
+        replacement = self._chroma_client.get_or_create_collection(
+            name=collection_name,
+            embedding_function=self._embeddings,
+            metadata={"hnsw:space": self._CHROMA_DISTANCE_SPACE},
+        )
+        migrated_data = migrated.get(include=["documents", "metadatas"])
+        if migrated_data["ids"]:
+            replacement.add(
+                ids=migrated_data["ids"],
+                documents=migrated_data["documents"],
+                metadatas=migrated_data["metadatas"],
+            )
+        self._chroma_client.delete_collection(temporary_name)
+        return replacement
 
     def _run(self, game_name: str, query: str) -> str:
-        """Search indexed game documentation"""
+        """Retain the CrewAI string interface over structured retrieval."""
+        return self.search(game_name, query).context()
+
+    def search(self, game_name: str, query: str) -> RetrievalResult:
+        """Assess cached evidence, search once if incomplete, and reassess combined support."""
+        needs_current = self._needs_current_status(query)
+        cached_passages = []
+        assessment = EvidenceAssessment([], needs_current=needs_current)
         try:
             # Normalize to get game_id
             game_id = game_name
@@ -85,14 +320,14 @@ class GameSearchTool(BaseTool):
             existing_collections = [c.name for c in self._chroma_client.list_collections()]
             
             # Helper to perform the vector search
-            def perform_search(coll_name, n: int = 5):
-                collection = self._chroma_client.get_collection(
-                    name=coll_name,
-                    embedding_function=self._embeddings
-                )
+            def perform_search(coll_name):
+                collection = self._get_collection(coll_name)
+                count = collection.count()
+                if not count:
+                    return {"documents": [[]], "metadatas": [[]], "distances": [[]]}
                 result = collection.query(
                     query_texts=[query],
-                    n_results=n,
+                    n_results=min(self._CACHE_CANDIDATES, count),
                     include=["documents", "metadatas", "distances"]
                 )
                 if result['distances'] and result['distances'][0]:
@@ -100,57 +335,13 @@ class GameSearchTool(BaseTool):
                 return result
 
             if collection_name in existing_collections:
-                results = perform_search(collection_name, n=5)
-
-                # Lower distance = better match.
-                # Threshold 0.45: 0.3-0.4 = excellent, 0.4-0.5 = good, 0.5+ = poor
-                best_distance = (
-                    results['distances'][0][0]
-                    if results['distances'] and results['distances'][0]
-                    else 1.0
-                )
-
-                if best_distance > 0.45:
-                    logger.warning(
-                        f"Local result relevance low (distance {best_distance:.4f} > 0.45). "
-                        "Triggering Web Search fallback."
-                    )
-                    # Fall through to web search logic below
-                else:
-                    # Collect chunks that meet the confidence threshold
-                    valid_snippets = []
-                    for doc, dist, meta in zip(
-                        results['documents'][0],
-                        results['distances'][0],
-                        results['metadatas'][0],
-                    ):
-                        if dist < 0.45:
-                            source = meta.get('source', 'local cache')
-                            snippet = doc.strip()[: self._SNIPPET_LIMIT]
-                            if len(doc.strip()) > self._SNIPPET_LIMIT:
-                                snippet += "..."
-                            conf_pct = int((1 - dist) * 100)
-                            valid_snippets.append(
-                                f"{snippet}\n   — Source: {source} (confidence {conf_pct}%)"
-                            )
-
-                    if valid_snippets:
-                        logger.info(
-                            f"✅ Returning {len(valid_snippets)} local cache hits (dist < 0.45)"
-                        )
-                        bullets = "\n".join(
-                            f"• {s}" for s in valid_snippets[: self._MAX_SNIPPETS]
-                        )
-                        return (
-                            f"Relevant information about {game_name} from local cache:\n"
-                            f"{bullets}"
-                        )
-                    else:
-                        logger.warning(
-                            f"⚠️ No chunks met threshold. Best: {best_distance:.4f}. "
-                            "Falling back to web search."
-                        )
-                        # Fall through to web search logic below
+                results = perform_search(collection_name)
+                cached_passages = self._candidate_passages(game_name, query, results, cached=True)
+                assessment = assess_evidence(game_name, query, cached_passages, needs_current=needs_current)
+                if assessment.complete:
+                    logger.info("Returning complete assessed cache evidence")
+                    return RetrievalResult(game_name, query, "cache", assessment)
+                logger.info("Cached evidence is incomplete; checking web")
 
             # --- Fallback: No local docs or no results found ---
             # Trigger web search
@@ -159,66 +350,59 @@ class GameSearchTool(BaseTool):
             web_tool = WebSearchTool()
             
             # Use the original game_id (which might be "Hollow Knight") for web search
-            web_results = web_tool.search(game_id, query)
+            search_query = query
+            query_lower = query.lower()
+            is_time_sensitive = any(
+                term in query_lower
+                for term in ("new ", "latest", "current", "recent", "upcoming")
+            )
+            asks_about_weapon = any(
+                term in query_lower
+                for term in ("gun", "weapon", "rifle", "firearm")
+            )
+            if is_time_sensitive and asks_about_weapon:
+                search_query = f"latest {game_name} new weapon gun patch notes"
+                if game_name.lower().strip() == "valorant":
+                    search_query = (
+                        f"site:wiki.playvalorant.com {game_name} "
+                        f"new weapon {datetime.now().year}"
+                    )
+                logger.info(
+                    "Using a current weapon-news search query for time-sensitive request: "
+                    f"'{search_query}'"
+                )
+
+            web_results = web_tool.search(game_id, search_query)
             
             if not web_results:
-                 return (
-                    f"No local documentation indexed for '{normalized_game_id}' and web search returned no results. "
-                    f"Available games: {', '.join([c.replace('game_', '') for c in existing_collections if c.startswith('game_')])}. "
-                )
+                return RetrievalResult(game_name, query, "web", assessment)
 
             # Index the found results
             docs_to_index = [r['content'] for r in web_results]
             sources_to_index = [r['href'] for r in web_results]
             
             logger.info(f"Indexing {len(docs_to_index)} new documents for {normalized_game_id}")
-            self.index_documents(normalized_game_id, docs_to_index, sources_to_index)
-            
-            # Search the freshly-indexed collection
-            results = perform_search(collection_name, n=5)
+            metadata_to_index = [
+                {key: result[key] for key in ("title", "retrieved_at", "published_at", "updated_at", "season", "content_kind") if result.get(key)}
+                for result in web_results
+            ]
+            self.index_documents(normalized_game_id, docs_to_index, sources_to_index, metadata_to_index)
 
-            if not results['documents'] or not results['documents'][0]:
-                return "Indexed new content but search yielded no results. This is unexpected."
-
-            # Build plain-prose bullets — skip nav-menu chunks, cap at _MAX_SNIPPETS
-            snippets = []
-            for doc, metadata in zip(
-                results['documents'][0], results['metadatas'][0]
-            ):
-                text = doc.strip()
-                if self._is_nav_chunk(text):
-                    logger.debug("Skipping nav-menu chunk")
-                    continue
-                source = metadata.get(
-                    'source', web_results[0]['href'] if web_results else 'web'
-                )
-                snippet = text[: self._SNIPPET_LIMIT]
-                if len(text) > self._SNIPPET_LIMIT:
-                    snippet += "..."
-                snippets.append(f"{snippet}  (source: {source})")
-                if len(snippets) >= self._MAX_SNIPPETS:
-                    break
-
-            if not snippets:
-                # All chunks were nav menus — return the raw snippet from the first web result
-                fallback = web_results[0]['content'][: self._SNIPPET_LIMIT] if web_results else ""
-                source_url = web_results[0]['href'] if web_results else ''
-                return (
-                    f"Information about {game_name}:\n"
-                    f"• {fallback}  (source: {source_url})"
-                )
-
-            bullets = "\n".join(f"• {s}" for s in snippets)
-            return (
-                f"Relevant information about {game_name} from the web:\n"
-                f"{bullets}"
-            )
+            # Use the same evidence selection for fresh sources and cache hits.
+            # Score these new documents directly instead of re-querying old data.
+            # Never retain older text from a source that was just refreshed.
+            retained = [p for p in cached_passages if p.source not in sources_to_index]
+            documents = docs_to_index + [p.text for p in retained]
+            metadata = [dict(meta, source=source, game_id=normalized_game_id)
+                        for meta, source in zip(metadata_to_index, sources_to_index)] + [p.metadata for p in retained]
+            combined_results = {"documents": [documents], "distances": [[0.0] * len(documents)], "metadatas": [metadata]}
+            passages = self._candidate_passages(game_name, query, combined_results, cached=False)
+            assessment = assess_evidence(game_name, query, passages, needs_current=needs_current)
+            return RetrievalResult(game_name, query, "web", assessment)
 
         except Exception as e:
-            logger.error(f"Local search error: {e}")
-            import traceback
-            traceback.print_exc()
-            return f"Error searching local docs: {str(e)}. Use 'Web Search for Game Information' instead."
+            logger.error("Retrieval unavailable: %s", type(e).__name__)
+            return RetrievalResult(game_name, query, "none", EvidenceAssessment([], needs_current=needs_current, error=type(e).__name__))
 
     def _ingest_local_files(self, game_id: str):
         """Scan data/raw/{game_id} for .txt files and ingest them."""
@@ -254,47 +438,35 @@ class GameSearchTool(BaseTool):
             self.index_documents(game_id, documents, sources)
             logger.info(f"Successfully ingested local files: {sources}")
 
-    def index_documents(self, game_id: str, documents: list[str], sources: list[str]) -> str:
+    def index_documents(self, game_id: str, documents: list[str], sources: list[str], metadatas: list[dict] | None = None) -> str:
         """Index documents for a game (for caching web results)"""
         try:
-            from langchain_text_splitters import RecursiveCharacterTextSplitter
-
             game_id = game_id.lower().replace(" ", "_").replace("-", "_")
             collection_name = f"game_{game_id}"
 
             # Get or create collection
-            collection = self._chroma_client.get_or_create_collection(
-                name=collection_name,
-                embedding_function=self._embeddings
-            )
+            collection = self._get_collection(collection_name)
 
-            # Split documents into chunks. 1000 chars provides better context for complete items.
-            splitter = RecursiveCharacterTextSplitter(chunk_size=1000, chunk_overlap=200)
-
-            all_chunks = []
-            all_metadatas = []
-            all_ids = []
-
-            for doc, source in zip(documents, sources):
-                chunks = splitter.split_text(doc)
-                for j, chunk in enumerate(chunks):
-                    all_chunks.append(chunk)
-                    all_metadatas.append({"source": source, "game_id": game_id})
-                    # Create a unique ID based on source and index to avoid duplicates if re-indexed often
-                    safe_source = source.replace(" ", "_").replace(".", "_")
-                    all_ids.append(f"{game_id}_{safe_source}_{len(all_ids)}_{j}")
-
-            if all_chunks:
-                # Use upsert to handle re-runs gracefully
+            total_chunks = 0
+            for document_index, (doc, source) in enumerate(zip(documents, sources)):
+                chunks = [p for p in passage_windows(doc) if p.strip()]
+                if not chunks:
+                    continue
+                source_id = sha256(source.encode("utf-8")).hexdigest()[:24]
+                ids = [f"{game_id}_{source_id}_{j}" for j in range(len(chunks))]
+                previous = collection.get(where={"source": source}, include=["metadatas"])["ids"]
+                metadata = dict(metadatas[document_index]) if metadatas else {}
+                metadata.update({"source": source, "game_id": game_id})
                 collection.upsert(
-                    documents=all_chunks,
-                    metadatas=all_metadatas,
-                    ids=all_ids
+                    documents=chunks, metadatas=[metadata.copy() for _ in chunks], ids=ids,
                 )
+                obsolete = [old_id for old_id in previous if old_id not in ids]
+                if obsolete:
+                    collection.delete(ids=obsolete)
+                total_chunks += len(chunks)
 
-            return f"Indexed {len(all_chunks)} chunks for '{game_id}'"
+            return f"Indexed {total_chunks} chunks for '{game_id}'"
 
         except Exception as e:
             logger.error(f"Indexing error: {e}")
             return f"Error indexing: {str(e)}"
-

@@ -6,16 +6,26 @@ import requests
 import os
 import logging
 import re
+import json
+from datetime import datetime, timezone
+from urllib.parse import urlparse
+from rpgagents.tools.evidence import (
+    focused_question, matches_named_subject, matches_scope, missing_questions,
+    passage_windows, question_parts,
+)
 
 logger = logging.getLogger(__name__)
 
-# Trusted English gaming wiki domains
+# Trusted gaming guides and official game/publisher domains.
 ENGLISH_WIKI_DOMAINS = [
     'fandom.com', 'fextralife.com', 'ign.com', 'gamespot.com',
     'gamefaqs.gamespot.com', 'polygon.com', 'eurogamer.net',
     'pcgamer.com', 'rockpapershotgun.com', 'gamesradar.com',
     'liquipedia.net', 'prosettings.net', 'thegamer.com',
     'screenrant.com', 'gamerant.com',
+    'rocketleague.com', 'epicgames.com',
+    'wiki.gg', 'minecraft.wiki', 'minecraft.net', 'stardewvalleywiki.com',
+    'uesp.net', 'hollowknight.wiki', 'counter-strike.net', 'playvalorant.com',
 ]
 
 # Domains to explicitly block (Chinese/non-English sites + social/video media with no scrapeable content)
@@ -36,6 +46,88 @@ BLOCKED_DOMAINS = [
 
 # Characters that indicate non-English content
 NON_ENGLISH_CHARS = re.compile(r'[\u4e00-\u9fff\u3040-\u309f\u30a0-\u30ff\uac00-\ud7af\u0400-\u04ff]')
+SEARCH_STOPWORDS = {
+    "a", "an", "and", "are", "for", "how", "is", "name", "of", "the",
+    "to", "was", "what", "when", "where", "which", "who", "with",
+}
+
+TIME_SENSITIVE_TERMS = (
+    "new", "latest", "current", "recent", "upcoming", "released", "release",
+    "today", "this season", "this patch",
+)
+
+
+def normalize_search_query(query: str) -> str:
+    """Correct the observed temporal typo without rewriting item names."""
+    return re.sub(r"\blatset\b", "latest", query, flags=re.IGNORECASE)
+
+
+def is_time_sensitive_query(query: str) -> bool:
+    return any(re.search(rf"\b{re.escape(term)}\b", normalize_search_query(query).lower()) for term in TIME_SENSITIVE_TERMS)
+
+
+def query_topic_terms(query: str) -> set[str]:
+    terms = {t for t in re.findall(r"[a-z0-9]+", normalize_search_query(query).lower()) if len(t) > 2 and t not in SEARCH_STOPWORDS}
+    topics = terms - set(TIME_SENSITIVE_TERMS) - {"season", "patch", "update", "news", "this"}
+    return topics or terms
+
+
+def is_item_discovery_query(query: str) -> bool:
+    """Distinguish a new item question from an explicit mechanics question."""
+    return bool(
+        is_time_sensitive_query(query)
+        and re.search(r"\b(what|which)\b", query, re.IGNORECASE)
+        and re.search(r"\b(boosts?|skins?|cosmetics?|weapons?|items?|mounts?|pets?)\b", query, re.IGNORECASE)
+        and not re.search(r"\b(amount|slider|settings?|audio|sound|timer|pads?|mechanics?|cooldown|services?|leveling)\b", query, re.IGNORECASE)
+    )
+
+
+def has_item_reward_evidence(text: str) -> bool:
+    # ponytail: lexical intent check; explicit mechanics questions bypass it.
+    return bool(re.search(
+        r"\b(unlock\w*|obtain\w*|earn\w*|rewards?|cosmetics?|tier|rocket\s+pass|battle\s+pass|how\s+to\s+get)\b",
+        text, re.IGNORECASE,
+    ))
+
+
+def is_boosting_service_title(title: str) -> bool:
+    return bool(re.search(r"\b(boosting\s+services?|leveling\s+(boost|service)|boost\s+services?)\b", title, re.IGNORECASE))
+
+
+def is_blocked_source(url: str) -> bool:
+    host = (urlparse(url).hostname or "").lower()
+    return any(host == domain or host.endswith("." + domain) for domain in BLOCKED_DOMAINS)
+
+
+def is_trusted_source(url: str) -> bool:
+    host = (urlparse(url).hostname or "").lower()
+    return not is_blocked_source(url) and any(
+        host == domain or host.endswith("." + domain) for domain in ENGLISH_WIKI_DOMAINS
+    )
+
+
+def is_relevant_source(url: str, game_name: str, text: str) -> bool:
+    if is_blocked_source(url):
+        return False
+    if is_trusted_source(url):
+        return True
+    game_terms = {t for t in re.findall(r"[a-z0-9]+", game_name.lower()) if len(t) > 2 and t not in SEARCH_STOPWORDS}
+    if game_terms and all(re.search(rf"\b{re.escape(t)}\b", text.lower()) for t in game_terms):
+        return True
+    # Users also enter joined names such as rocketleague; publishers use spaces.
+    compact_game = re.sub(r"[\s_-]+", "", game_name.lower())
+    spaced_pattern = r"\b" + r"[\s_-]*".join(re.escape(c) for c in compact_game) + r"\b"
+    return len(compact_game) > 3 and bool(re.search(spaced_pattern, text, re.IGNORECASE))
+
+
+def parse_source_date(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed.astimezone(timezone.utc)
+    except (ValueError, TypeError, AttributeError):
+        return None
 
 
 class WebSearchInput(BaseModel):
@@ -55,16 +147,93 @@ class WebSearchTool(BaseTool):
 
     _timeout: int = PrivateAttr(default=10)
     _max_results: int = PrivateAttr(default=10)
-    _max_content_length: int = PrivateAttr(default=3000)
+    _max_content_length: int = PrivateAttr(default=12000)
+
+    _FRESHNESS_EVIDENCE = (
+        "patch",
+        "patch notes",
+        "season",
+        "update",
+        "released",
+        "release date",
+        "introduced",
+        "launched",
+        "added",
+        "available",
+        "current version",
+    )
+
+    def _is_freshness_query(self, query: str) -> bool:
+        return is_time_sensitive_query(query)
+
+    def _is_freshness_result(self, result: dict) -> bool:
+        """Rank update-related candidates; this does not establish they are latest."""
+        text = f"{result.get('title', '')} {result.get('body', '')} {result.get('content', '')}".lower()
+        return any(evidence in text for evidence in self._FRESHNESS_EVIDENCE)
+
+    def _relevance_score(self, result: dict, query: str) -> int:
+        """Score candidates by matching meaningful query terms."""
+        query_terms = {
+            term for term in re.findall(r"[a-z0-9]+", normalize_search_query(query).lower())
+            if len(term) > 2 and term not in SEARCH_STOPWORDS
+        }
+        result_text = f"{result.get('title', '')} {result.get('body', '')}".lower()
+        topic_terms = query_topic_terms(query)
+        score = sum(
+            (3 if term in topic_terms else 1) for term in query_terms
+            if re.search(rf"\b{re.escape(term)}s?\b", result_text)
+        )
+        # A directly named topic is stronger than a passing mention in patch notes.
+        return score + sum(
+            3 for term in topic_terms
+            if re.search(rf"\b{re.escape(term)}s?\b", result.get("title", ""), re.IGNORECASE)
+        )
+
+    def _filter_relevant_results(
+        self,
+        results: list[dict],
+        query: str,
+        freshness_query: bool,
+        game_name: str | None = None,
+    ) -> list[dict]:
+        """Keep only results that contain terms identifying the requested topic."""
+        scored = [
+            (self._relevance_score(result, query), result)
+            for result in results
+        ]
+        minimum_score = 1
+        relevant = [(score, result) for score, result in scored if score >= minimum_score]
+        relevant = [(score, result) for score, result in relevant if matches_scope(
+            query, result.get("title", ""), result.get("href", ""), result.get("body", ""),
+        )]
+        if is_item_discovery_query(query):
+            relevant = [(score, result) for score, result in relevant
+                        if not is_boosting_service_title(result.get("title", ""))]
+        if game_name:
+            relevant = [
+                (score, result)
+                for score, result in relevant
+                if is_relevant_source(
+                    result.get("href", ""), game_name,
+                    f"{result.get('title', '')} {result.get('body', '')}",
+                )
+            ]
+        relevant.sort(key=lambda item: (
+            -len(missing_questions(query, [item[1].get("body", "")])),
+            is_item_discovery_query(query) and has_item_reward_evidence(
+                item[1].get('body', '')
+            ),
+            is_item_discovery_query(query) and has_item_reward_evidence(
+                item[1].get('title', '')
+            ),
+            is_trusted_source(item[1].get("href", "")), item[0],
+            freshness_query and self._is_freshness_result(item[1]),
+        ), reverse=True)
+        return [result for _, result in relevant]
 
     def _is_english_site(self, url: str) -> bool:
         """Check if URL is from a trusted English gaming site"""
-        url_lower = url.lower()
-        # Block Chinese sites
-        if any(blocked in url_lower for blocked in BLOCKED_DOMAINS):
-            return False
-        # Prefer English wiki sites
-        return any(domain in url_lower for domain in ENGLISH_WIKI_DOMAINS)
+        return is_trusted_source(url)
 
     def _is_english_content(self, text: str) -> bool:
         """Check if content is primarily in English (not Chinese/Japanese/Korean/Russian)"""
@@ -86,7 +255,7 @@ class WebSearchTool(BaseTool):
             body = r.get('body', '')
 
             # Skip blocked domains
-            if any(blocked in url.lower() for blocked in BLOCKED_DOMAINS):
+            if is_blocked_source(url):
                 continue
 
             # Skip if title or body contains non-English text
@@ -124,7 +293,7 @@ class WebSearchTool(BaseTool):
             for item in data.get("organic", []):
                 url = item.get("link", "")
                 # Skip blocked domains
-                if any(blocked in url.lower() for blocked in BLOCKED_DOMAINS):
+                if is_blocked_source(url):
                     continue
                 results.append({
                     "title": item.get("title", ""),
@@ -164,7 +333,7 @@ class WebSearchTool(BaseTool):
                 title = r.get('title', '')
                 body = r.get('body', '')
 
-                if any(blocked in url.lower() for blocked in BLOCKED_DOMAINS):
+                if is_blocked_source(url):
                     continue
                 if not self._is_english_content(title) or not self._is_english_content(body):
                     continue
@@ -188,7 +357,7 @@ class WebSearchTool(BaseTool):
                 snippet_el = result.select_one('.result__snippet')
                 if title_el:
                     href = title_el.get('href', '')
-                    if any(blocked in href.lower() for blocked in BLOCKED_DOMAINS):
+                    if is_blocked_source(href):
                         continue
                     title = title_el.get_text(strip=True)
                     body = snippet_el.get_text(strip=True) if snippet_el else ''
@@ -218,59 +387,134 @@ class WebSearchTool(BaseTool):
             text = re.sub(pattern, '', text, flags=re.IGNORECASE | re.DOTALL)
         return text.strip()
 
-    def _extract_wiki_content(self, soup: BeautifulSoup, url: str) -> str:
-        """Extract content with wiki-specific selectors"""
-        content = ""
+    @staticmethod
+    def _extract_page_dates(soup: BeautifulSoup) -> dict[str, str]:
+        """Read dates before article extraction removes structured-data scripts."""
+        dates = {}
 
-        for element in soup(['script', 'style', 'nav', 'header', 'footer', 'aside',
-                            'iframe', 'noscript']):
+        def record(key, value):
+            date = parse_source_date(value)
+            if date and key not in dates:
+                dates[key] = date.isoformat()
+
+        for key, tags in (
+            ("published_at", ("article:published_time", "datePublished", "pubdate")),
+            ("updated_at", ("article:modified_time", "dateModified", "last-modified")),
+        ):
+            for tag in tags:
+                node = soup.find("meta", attrs={"property": tag}) or soup.find("meta", attrs={"name": tag})
+                if node:
+                    record(key, node.get("content"))
+
+        def visit(data):
+            if isinstance(data, list):
+                for item in data:
+                    visit(item)
+            elif isinstance(data, dict):
+                kinds = data.get("@type", [])
+                kinds = [kinds] if isinstance(kinds, str) else kinds
+                if any(kind in ("Article", "NewsArticle", "BlogPosting") for kind in kinds):
+                    record("published_at", data.get("datePublished"))
+                    record("updated_at", data.get("dateModified"))
+                if "@graph" in data:
+                    visit(data["@graph"])
+
+        for script in soup.find_all("script", attrs={"type": "application/ld+json"}):
+            try:
+                visit(json.loads(script.get_text()))
+            except (ValueError, TypeError):
+                continue
+        time_node = soup.select_one("article time[datetime], main time[datetime]")
+        if time_node:
+            record("published_at", time_node.get("datetime"))
+        return dates
+
+    def _extract_wiki_content(self, soup: BeautifulSoup, url: str, query: str = "") -> str:
+        """Preserve article headings, short facts, lists, and labeled table rows."""
+        for element in soup.select('script, style, nav, header, footer, iframe, noscript, '
+                                   'aside:not(.portable-infobox), .navbox, .toc, .mbox, .mw-editsection'):
             element.decompose()
+        selectors = ('.mw-parser-output', '#wiki-content-block', '#mw-content-text',
+                     '.wiki-content', 'article', 'main', '.article-content', '.wiki-page',
+                     '.page-content', '.guide-content', '.content', '#content', '.post-content', 'body')
+        main_content = next((node for selector in selectors if (node := soup.select_one(selector))), soup)
+        lines = []
+        for node in main_content.find_all(['p', 'li', 'h1', 'h2', 'h3', 'h4', 'table', 'dt', 'dd', 'div']):
+            if node.find_parent('table') or node.find_parent(class_='pi-data'):
+                continue
+            text = node.get_text(' ', strip=True)
+            if node.name == 'table':
+                lines.extend(self._table_rows(node))
+            elif node.name == 'div' and 'pi-data' in node.get('class', []):
+                label, value = node.select_one('.pi-data-label'), node.select_one('.pi-data-value')
+                if label and value:
+                    lines.append(f"{label.get_text(' ', strip=True)}: {value.get_text(' ', strip=True)}")
+            elif node.name == 'dt':
+                value = node.find_next_sibling('dd')
+                if value:
+                    lines.append(f"{text}: {value.get_text(' ', strip=True)}")
+            elif node.name in ('p', 'li') and text:
+                if not node.find_parent(['p', 'li']):
+                    lines.append(text)
+            elif node.name in ('h1', 'h2', 'h3', 'h4') and text:
+                lines.append(f"## {text}")
+        content = '\n'.join(lines)
 
-        if "fandom.com" in url or "wikia.com" in url:
-            for selector in ['.mw-parser-output', '#mw-content-text', '.page-content', 'article']:
-                main_content = soup.select_one(selector)
-                if main_content:
-                    for unwanted in main_content.select('.portable-infobox, .navbox, .toc, .mbox, .infobox'):
-                        unwanted.decompose()
-                    paragraphs = main_content.find_all(['p', 'li', 'h2', 'h3'])
-                    content = '\n'.join([p.get_text(strip=True) for p in paragraphs if p.get_text(strip=True)])
-                    if len(content) > 200:
-                        break
+        windows = passage_windows(self._clean_text(content))
+        if query:
+            terms = query_topic_terms(query)
+            windows.sort(key=lambda text: (
+                matches_named_subject(query, text),
+                -len(missing_questions(query, [text])),
+                sum(bool(re.search(rf"\b{re.escape(term)}\w*\b", text, re.I)) for term in terms),
+            ), reverse=True)
+        # Apply the budget after finding relevant sections, at passage boundaries.
+        selected = []
+        remaining = self._max_content_length
+        for window in windows:
+            if len(window) <= remaining:
+                selected.append(window)
+                remaining -= len(window) + 2
+        return "\n\n".join(selected)
 
-        elif "fextralife.com" in url:
-            for selector in ['#wiki-content-block', '.wiki-content', 'article', '.col-sm-12']:
-                main_content = soup.select_one(selector)
-                if main_content:
-                    paragraphs = main_content.find_all(['p', 'li', 'h2', 'h3', 'td'])
-                    content = '\n'.join([p.get_text(strip=True) for p in paragraphs if p.get_text(strip=True)])
-                    if len(content) > 200:
-                        break
-
-        elif "ign.com" in url:
-            for selector in ['article', '.article-content', '.wiki-page', '.guide-content']:
-                main_content = soup.select_one(selector)
-                if main_content:
-                    paragraphs = main_content.find_all(['p', 'li', 'h2', 'h3'])
-                    content = '\n'.join([p.get_text(strip=True) for p in paragraphs if p.get_text(strip=True)])
-                    if len(content) > 200:
-                        break
-
-        if not content or len(content) < 200:
-            for selector in ['article', 'main', '.content', '#content', '.post-content']:
-                main_content = soup.select_one(selector)
-                if main_content:
-                    paragraphs = main_content.find_all(['p', 'li', 'h2', 'h3'])
-                    content = '\n'.join([p.get_text(strip=True) for p in paragraphs if p.get_text(strip=True)])
-                    if len(content) > 200:
-                        break
-
-            if not content or len(content) < 200:
-                body = soup.find('body')
-                if body:
-                    paragraphs = body.find_all(['p', 'li'])
-                    content = '\n'.join([p.get_text(strip=True) for p in paragraphs if len(p.get_text(strip=True)) > 50])
-
-        return self._clean_text(content)[:self._max_content_length]
+    @staticmethod
+    def _table_rows(table) -> list[str]:
+        """Expand spans before binding each data cell to its column headers."""
+        rows = [row for row in table.find_all('tr') if row.find_parent('table') is table]
+        grid = {}
+        header_count = 0
+        for row_index, row in enumerate(rows):
+            cells = row.find_all(['th', 'td'], recursive=False)
+            if row_index == header_count and cells and all(c.name == 'th' and c.get('scope') != 'row' for c in cells):
+                header_count += 1
+            column = 0
+            for cell in cells:
+                while (row_index, column) in grid:
+                    column += 1
+                def span(attribute):
+                    try:
+                        return max(1, min(50, int(cell.get(attribute, 1))))
+                    except (ValueError, TypeError):
+                        return 1
+                colspan, rowspan = span('colspan'), span('rowspan')
+                for dy in range(rowspan):
+                    for dx in range(colspan):
+                        grid[row_index + dy, column + dx] = cell.get_text(' ', strip=True)
+                column += colspan
+        lines = []
+        caption = table.find('caption')
+        if caption:
+            lines.append(f"## {caption.get_text(' ', strip=True)}")
+        for row_index in range(header_count, len(rows)):
+            values = []
+            for column in sorted(c for r, c in grid if r == row_index):
+                value = grid[row_index, column]
+                headers = list(dict.fromkeys(grid.get((r, column), '') for r in range(header_count)))
+                label = ' / '.join(h for h in headers if h)
+                values.append(f"{label}: {value}" if label else value)
+            if values:
+                lines.append(' | '.join(values))
+        return lines
 
     def search(self, game_name: str, query: str) -> list[dict]:
         """
@@ -278,19 +522,31 @@ class WebSearchTool(BaseTool):
         Returns a list of dicts with keys: 'title', 'href', 'content'.
         """
         try:
+            query = normalize_search_query(query)
             # Build search queries - prioritize game-specific wikis first
             game_lower = game_name.lower().replace(' ', '')
+            freshness_query = self._is_freshness_query(query)
 
             # Game-specific wiki searches
-            search_queries = [
-                f"{game_name} {query} wiki",
-                f"{game_name} {query} fandom",
-                f"{game_name} {query} guide walkthrough",
-            ]
+            if freshness_query:
+                search_text = " ".join(word for word in query.split() if word.lower() not in SEARCH_STOPWORDS)
+                search_queries = [
+                    f"{game_name} {search_text}",
+                    f"{game_name} {search_text} unlock obtain" if is_item_discovery_query(query)
+                    else f"{game_name} {search_text} latest update season",
+                    f"{game_name} {search_text} wiki",
+                ]
+            else:
+                search_queries = [
+                    f"{game_name} {query} wiki",
+                    *[f"{game_name} {focused_question(query, part)}" for part in question_parts(query)[1:]],
+                    f"{game_name} {query} official wiki",
+                    f"{game_name} {query} guide walkthrough",
+                ]
 
             # Add game-specific fandom site if known
             if "hollow" in game_lower:
-                search_queries.insert(0, f"site:hollowknight.fandom.com {query}")
+                search_queries.insert(0, f"site:hollowknight.wiki {query}")
             elif "elden" in game_lower:
                 search_queries.insert(0, f"site:eldenring.wiki.fextralife.com {query}")
             elif "dark souls" in game_lower or "darksouls" in game_lower:
@@ -299,31 +555,58 @@ class WebSearchTool(BaseTool):
             all_results = []
 
             # Try each search query
-            for sq in search_queries:
+            for search_index, sq in enumerate(search_queries):
+                if is_item_discovery_query(query) and search_index == len(search_queries) - 1:
+                    explicit_season = re.search(r"\bseason\s+(\d+)\b", query, re.IGNORECASE)
+                    seasons = [
+                        int(number) for result in all_results if is_trusted_source(result.get("href", ""))
+                        for number in re.findall(
+                            r"\b(?:season\s+|s)(\d+)\b",
+                            f"{result.get('title', '')} {result.get('body', '')}", re.IGNORECASE,
+                        )
+                    ]
+                    season = int(explicit_season.group(1)) if explicit_season else max(seasons, default=0)
+                    if season:
+                        # This scopes the search; it does not assert the season is current.
+                        topics = " ".join(sorted(query_topic_terms(query)))
+                        pass_match = re.search(
+                            r"\b(?:rocket|battle|season)\s+pass\b",
+                            " ".join(f"{r.get('title', '')} {r.get('body', '')}" for r in all_results
+                                     if is_trusted_source(r.get("href", ""))), re.IGNORECASE,
+                        )
+                        reward_context = f"{pass_match.group().title()} free reward" if pass_match else "unlock obtain"
+                        sq = f"{game_name} season {season} {topics} {reward_context}"
                 # Try Serper first (Google results)
                 results = self._search_with_serper(sq)
                 if results:
                     # Filter to English content only
                     filtered = [r for r in results if self._is_english_content(r.get('title', '')) and self._is_english_content(r.get('body', ''))]
+                    filtered = self._filter_relevant_results(
+                        filtered, query, freshness_query, game_name
+                    )
                     # Prioritize trusted wikis but don't exclude others
                     trusted = [r for r in filtered if self._is_english_site(r['href'])]
-                    other = [r for r in filtered if not self._is_english_site(r['href']) and not any(blocked in r['href'].lower() for blocked in BLOCKED_DOMAINS)]
+                    other = [r for r in filtered if not self._is_english_site(r['href']) and not is_blocked_source(r['href'])]
                     all_results.extend(trusted)
                     all_results.extend(other[:2])  # Add a few non-wiki results too
                     if trusted:
-                        break
+                        # Snippet coverage does not establish article coverage:
+                        # a fetch may be blocked or reveal a different subject.
+                        # Pool the bounded prepared queries before selecting pages.
+                        continue
 
                 # Try DuckDuckGo as fallback
                 results = self._search_with_duckduckgo(sq)
                 if results:
                     # Filter to English content only
                     filtered = [r for r in results if self._is_english_content(r.get('title', '')) and self._is_english_content(r.get('body', ''))]
+                    filtered = self._filter_relevant_results(
+                        filtered, query, freshness_query, game_name
+                    )
                     trusted = [r for r in filtered if self._is_english_site(r['href'])]
-                    other = [r for r in filtered if not self._is_english_site(r['href']) and not any(blocked in r['href'].lower() for blocked in BLOCKED_DOMAINS)]
+                    other = [r for r in filtered if not self._is_english_site(r['href']) and not is_blocked_source(r['href'])]
                     all_results.extend(trusted)
                     all_results.extend(other[:2])
-                    if trusted:
-                        break
 
             # If still no results, try a broader search without site restrictions
             if not all_results:
@@ -331,12 +614,19 @@ class WebSearchTool(BaseTool):
                 results = self._search_with_duckduckgo(broad_query)
                 if results:
                     filtered = [r for r in results if self._is_english_content(r.get('title', '')) and self._is_english_content(r.get('body', ''))]
+                    filtered = self._filter_relevant_results(
+                        filtered, query, freshness_query, game_name
+                    )
                     all_results.extend(filtered[:5])
 
             if not all_results:
                 return []
 
-            # Deduplicate
+            # Rank the whole pool before deduplication and the fetch budget.
+            # Keep the strongest snippet when several searches return one URL.
+            all_results = self._filter_relevant_results(
+                all_results, query, freshness_query, game_name
+            )
             seen_urls = set()
             unique_results = []
             for r in all_results:
@@ -344,14 +634,16 @@ class WebSearchTool(BaseTool):
                     seen_urls.add(r['href'])
                     unique_results.append(r)
 
-            # Fetch and format results
+            # Inspect content before deciding whether a candidate can answer.
             processed_results = []
-            for result in unique_results[:3]:
+            for result in unique_results[:6]:
                 url = result['href']
                 title = result['title']
                 snippet = result['body']
 
                 content = snippet
+                content_kind = "snippet"
+                dates = {}
                 try:
                     response = requests.get(
                         url,
@@ -363,25 +655,53 @@ class WebSearchTool(BaseTool):
                     )
                     if response.status_code == 200:
                         soup = BeautifulSoup(response.content, 'html.parser')
-                        extracted = self._extract_wiki_content(soup, url)
+                        dates = self._extract_page_dates(soup)
+                        extracted = self._extract_wiki_content(soup, url, query)
                         # Only use extracted content if it's in English
-                        if len(extracted) > 200 and self._is_english_content(extracted):
+                        if len(extracted) > 50 and self._is_english_content(extracted):
                             content = extracted
+                            content_kind = "page"
+                            if len(question_parts(query)) > 1 and len(missing_questions(query, [snippet])) < len(missing_questions(query, [content])):
+                                content = snippet + "\n" + content
+                                content_kind = "page_and_snippet"
                         elif not self._is_english_content(extracted):
                             logger.warning(f"Skipping non-English content from {url}")
                             # Keep snippet if extraction failed/rejected but snippet is okay
                             if not self._is_english_content(snippet):
                                 continue
+                    else:
+                        logger.info("Page fetch returned HTTP %s; using search snippet: %s", response.status_code, url)
                 except Exception as e:
                     logger.warning(f"Failed to fetch {url}: {e}")
 
-                if len(content) > 50 and self._is_english_content(content):
+                topic_present = any(
+                    re.search(rf"\b{re.escape(term)}s?\b", content.lower())
+                    for term in query_topic_terms(query)
+                )
+                if is_item_discovery_query(query) and not has_item_reward_evidence(content):
+                    continue
+                if not matches_scope(query, title, url, content):
+                    continue
+                if len(content) > 50 and self._is_english_content(content) and topic_present and is_relevant_source(
+                    url, game_name, f"{title} {content}"
+                ):
+                    season = re.search(r"\bseason\s+(\d+)\b", f"{title} {content}", re.IGNORECASE)
                     processed_results.append({
                         "title": title,
                         "href": url,
-                        "content": content
+                        "content": content,
+                        "content_kind": content_kind,
+                        "retrieved_at": datetime.now(timezone.utc).isoformat(),
+                        **dates,
+                        **({"season": season.group(1)} if season else {}),
                     })
 
+            processed_results.sort(key=lambda r: len(missing_questions(query, [r["content"]])))
+            if freshness_query:
+                processed_results.sort(key=lambda r: (
+                    parse_source_date(r.get("updated_at") or r.get("published_at"))
+                    or datetime.min.replace(tzinfo=timezone.utc)
+                ), reverse=True)
             return processed_results
 
         except Exception as e:
