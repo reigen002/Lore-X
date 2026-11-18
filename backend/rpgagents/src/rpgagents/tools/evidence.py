@@ -74,7 +74,7 @@ def matches_named_subject(query: str, text: str) -> bool:
     return all(re.search(rf"\b{re.escape(word)}\b", text, re.I) for word in name)
 
 
-def passage_windows(text: str, limit: int = 1000) -> list[str]:
+def passage_windows(text: str, limit: int = 1000, *, preserve_headings: bool = False) -> list[str]:
     """Keep explicit headings with complete prose and short factual lines.
 
     A window is the unit both scored and returned, so formatting cannot remove
@@ -96,7 +96,7 @@ def passage_windows(text: str, limit: int = 1000) -> list[str]:
         is_heading = bool(re.match(r"^#{1,6}\s+", line))
         if is_heading:
             flush()
-            heading = re.sub(r"^#{1,6}\s+", "", line)
+            heading = line if preserve_headings else re.sub(r"^#{1,6}\s+", "", line)
             continue
         # Split at sentence boundaries rather than slicing inside an answer.
         units = [line] if len(line) <= limit else re.split(r"(?<=[.!?])\s+(?=[A-Z0-9])", line)

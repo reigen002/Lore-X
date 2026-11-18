@@ -1,0 +1,31 @@
+{
+  "date": "2026-11-17",
+  "repository": "reigen002/Lore-X",
+  "main_commit": "7dbb21f0b6cfbbe5d95155782dcf7494767ae79b",
+  "main_verification": "git ls-remote plus fetch of the explicitly named GitHub repository; source inspected via git show and an isolated archive",
+  "main_baseline": {
+    "command": "python -m unittest discover -s backend/rpgagents/tests -p 'test_*.py'",
+    "location": "isolated archive of exact main commit, with existing Python environment and offline model flags",
+    "tests_run": 14,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "test_runner_seconds": 1.701,
+    "retrieval": "Chroma vector-only, five candidates, distance cutoff 0.45, web fallback and source/index chunk identifiers",
+    "missing_on_main": ["BM25", "RRF", "cross-encoder reranking", "document lifecycle registry", "MCP module"],
+    "generation": "Separate Groq formatting of retrieved snippets; formatter errors return snippets; search errors have safe handling",
+    "persistence": "Per-message SQLite commits, append-on-retry semantics; whole chat turns are not atomic"
+  },
+  "develop_workspace_baseline": {
+    "head": "aefde42",
+    "dirty_before_task": true,
+    "tests_run": 178,
+    "skipped": 1,
+    "failures": 0,
+    "errors": 0,
+    "test_runner_seconds": 5.846,
+    "note": "Existing uncommitted evidence validation, prototype lexical fusion, reranking and provider reliability work were inspected rather than attributed to main. User selected implementation/commit on develop. Unrelated work and live stores were preserved."
+  },
+  "no_paid_provider_calls": true,
+  "no_production_index_mutations": true
+}

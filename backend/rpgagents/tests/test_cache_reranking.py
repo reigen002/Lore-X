@@ -29,6 +29,7 @@ class CacheRerankingTests(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
         self.tool = GameSearchTool()
+        self.tool._registry_path = None  # Explicit legacy-cache fixture; managed storage has separate integration tests.
         self.meta = {"source": SOURCE, "game_id": "rocket_league", "season": "24", "title": "How to obtain Dev Boost in Rocket League?", "retrieved_at": (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()}
 
     def answer(self, documents=None, metadatas=None, distances=None, scores=None, query=QUERY,
@@ -90,7 +91,7 @@ class CacheRerankingTests(unittest.TestCase):
 
     def test_assessor_failure_never_certifies_a_cache_hit(self):
         answer, calls, _ = self.answer(assessment_error="TimeoutError")
-        self.assertEqual(calls, 1)
+        self.assertEqual(calls, 0)
         self.assertNotIn("from local cache", answer)
         self.assertNotIn(DOCUMENT, answer)
 

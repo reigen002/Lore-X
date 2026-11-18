@@ -65,3 +65,43 @@ class AnswerEvidenceTests(unittest.TestCase):
         with patch("rpgagents.tools.answer_evidence._request_assessment") as provider:
             self.assertFalse(assess_evidence("CS2", "Time?", []).complete)
         provider.assert_not_called()
+
+    def test_snippet_with_unresolved_subject_cannot_support_crafting_location(self):
+        text = "It is crafted using 10 Demonite Bars at an Iron or Lead Anvil."
+        passages = [EvidencePassage("p1", text, "https://example.org/recipe",
+            "How to make a Night's Edge", {"content_kind": "snippet"})]
+        payload = dict(self.payload, requirements=[{"question": "Where do I craft Night's Edge?",
+            "status": "supported", "evidence": [{"passage_id": "p1", "quote": text}]}])
+        assessed = validate_assessment(payload, passages)
+        self.assertFalse(assessed.complete)
+        self.assertEqual(assessed.decision.requirements[0].status, "missing")
+        self.assertEqual(assessed.diagnostics["evidence_vetoes"][0]["reason"],
+                         "snippet_missing_subject_context")
+        self.assertNotIn("Iron or Lead Anvil", RetrievalResult("Terraria", "Where?", "web", assessed).answer())
+
+    def test_explicit_subject_and_retained_snippet_antecedent_remain_usable(self):
+        for text, quote in (
+            ("Night's Edge is crafted at a Demon Altar.", "Night's Edge is crafted at a Demon Altar."),
+            ("Night's Edge combines four swords. It is crafted at a Demon Altar.",
+             "It is crafted at a Demon Altar."),
+            ("This is a recipe for Night's Edge. It is crafted at a Demon Altar.",
+             "It is crafted at a Demon Altar."),
+            ("This Night's Edge recipe requires a Demon Altar.",
+             "This Night's Edge recipe requires a Demon Altar."),
+        ):
+            with self.subTest(text=text):
+                passages = [EvidencePassage("p1", text, "recipe.txt", metadata={"content_kind": "snippet"})]
+                payload = dict(self.payload, requirements=[{"question": "Where is Night's Edge crafted?",
+                    "status": "supported", "evidence": [{"passage_id": "p1", "quote": quote}]}])
+                self.assertTrue(validate_assessment(payload, passages).complete)
+
+    def test_assessor_preserves_source_veto_diagnostics_with_provider_diagnostics(self):
+        text = "Its location is near the lake."
+        passages = [EvidencePassage("p1", text, "guide.txt", metadata={"content_kind": "snippet"})]
+        payload = dict(self.payload, requirements=[{"question": "Where?", "status": "supported",
+            "evidence": [{"passage_id": "p1", "quote": text}]}])
+        with patch("rpgagents.tools.answer_evidence._request_assessment", return_value=json.dumps(payload)):
+            assessed = assess_evidence("Game", "Where?", passages)
+        self.assertFalse(assessed.complete)
+        self.assertIn("provider", assessed.diagnostics)
+        self.assertIn("evidence_vetoes", assessed.diagnostics)

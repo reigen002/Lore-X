@@ -26,8 +26,9 @@ def direct_search(game_name: str, query: str) -> str:
     try:
         tool = GameSearchTool()
         return tool._run(game_name=game_name, query=query)
-    except Exception as e:
-        return f"Search error: {str(e)}"
+    except Exception:
+        logger.exception("Direct search failed")
+        return "Answer verification is temporarily unavailable. Please try again later."
 
 
 def run():

@@ -90,6 +90,7 @@ class CacheFreshnessTests(unittest.TestCase):
         self.addCleanup(self.client_patch.stop)
         self.addCleanup(self.embedding_patch.stop)
         self.tool = GameSearchTool()
+        self.tool._registry_path = None  # Legacy cache fixture uses an injected collection, not a real registry.
 
     def answer(self, query, metadata, *, current_supported=True):
         self.collection.query.return_value = {
@@ -217,7 +218,7 @@ class FormattingFreshnessTests(unittest.TestCase):
         with patch("rpgagents.main.GameSearchTool") as tool:
             tool.return_value.search.return_value = RetrievalResult("rocket league", QUERY, "web", assessment)
             answer = rag_then_format("rocket league", QUERY)
-        self.assertIn("couldn't verify", answer)
+        self.assertIn("temporarily unavailable", answer)
         self.assertNotIn(CONTENT, answer)
 
 

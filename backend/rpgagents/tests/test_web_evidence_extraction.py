@@ -50,6 +50,30 @@ class WebEvidenceExtractionTests(unittest.TestCase):
         self.assertIn("One ruby", recipe)
         self.assertIn("Crafting station", text)
 
+    def test_source_section_boundaries_survive_extraction_for_parent_grouping(self):
+        text = self.extract("<article><h2>Attributes</h2><p>Strength: 12.</p><h2>Location</h2><p>Found in the cave.</p></article>")
+        self.assertIn("## Attributes\n", text)
+        self.assertIn("## Location\n", text)
+
+    def test_query_focusing_keeps_selected_passages_in_original_source_order(self):
+        html = "<article><h2>Requirements</h2><p>A permit is required.</p><h2>Ashen Sigil</h2><p>Ashen Sigil is obtained from the keeper.</p></article>"
+        text = WebSearchTool()._extract_wiki_content(BeautifulSoup(html, "html.parser"), "https://example.org/guide", "Ashen Sigil")
+        self.assertLess(text.index("Requirements"), text.index("Ashen Sigil"))
+
+    def test_long_section_keeps_one_boundary_after_extraction_and_rechunking(self):
+        from rpgagents.tools.hybrid_retrieval import document_chunks
+        html = "<article><h2>Moonveil requirements</h2>" + "".join(f"<p>Attribute entry {i} has a documented requirement. " + "Supporting explanation. " * 15 + "</p>" for i in range(5)) + "</article>"
+        text = self.extract(html)
+        chunks = document_chunks(text, "source")
+        self.assertGreater(len(chunks), 1)
+        self.assertEqual(len({meta["parent_id"] for _, meta in chunks}), 1)
+
+    def test_distinct_source_sections_with_equal_heading_text_keep_separate_parents(self):
+        from rpgagents.tools.hybrid_retrieval import document_chunks
+        text = self.extract("<article><h2>Requirements</h2><p>Strength: 12.</p><h2>Requirements</h2><p>Strength: 20.</p></article>")
+        chunks = document_chunks(text, "source")
+        self.assertEqual(len({meta["parent_id"] for _, meta in chunks}), 2)
+
     def test_plain_short_facts_are_not_discarded_as_headings(self):
         text = "Copper Watering Can\n2000 gold\nFive copper bars\nAvailable from the blacksmith."
         windows = passage_windows(text, limit=75)

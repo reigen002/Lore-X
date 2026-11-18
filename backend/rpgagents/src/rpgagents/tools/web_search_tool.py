@@ -460,22 +460,39 @@ class WebSearchTool(BaseTool):
                 lines.append(f"## {text}")
         content = '\n'.join(lines)
 
-        windows = passage_windows(self._clean_text(content))
+        windows = []
+        section_ids = []
+        for section_id, section in enumerate(re.split(r"(?m)(?=^#{1,6}\s+)", self._clean_text(content))):
+            if not section.strip():
+                continue
+            section_windows = passage_windows(section, preserve_headings=True)
+            windows.extend(section_windows)
+            section_ids.extend([section_id] * len(section_windows))
+        ranked = list(enumerate(windows))
         if query:
             terms = query_topic_terms(query)
-            windows.sort(key=lambda text: (
-                matches_named_subject(query, text),
-                -len(missing_questions(query, [text])),
-                sum(bool(re.search(rf"\b{re.escape(term)}\w*\b", text, re.I)) for term in terms),
+            ranked.sort(key=lambda entry: (
+                matches_named_subject(query, entry[1]),
+                -len(missing_questions(query, [entry[1]])),
+                sum(bool(re.search(rf"\b{re.escape(term)}\w*\b", entry[1], re.I)) for term in terms),
             ), reverse=True)
         # Apply the budget after finding relevant sections, at passage boundaries.
         selected = []
         remaining = self._max_content_length
-        for window in windows:
+        for index, window in ranked:
             if len(window) <= remaining:
-                selected.append(window)
+                selected.append((index, window))
                 remaining -= len(window) + 2
-        return "\n\n".join(selected)
+        # Selection uses relevance; retained factual text follows its source order.
+        # Repeated boundary headings added by passage_windows belong to one section.
+        ordered = []
+        previous_section = None
+        for index, window in sorted(selected):
+            first, _, body = window.partition("\n")
+            heading = first if re.match(r"^#{1,6}\s+", first) else None
+            ordered.append(body if heading and section_ids[index] == previous_section else window)
+            previous_section = section_ids[index]
+        return "\n\n".join(ordered)
 
     @staticmethod
     def _table_rows(table) -> list[str]:
