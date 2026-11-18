@@ -1,5 +1,9 @@
 # Main-based backend reliability
 
+Historical baseline report. The integrated retrieval implementation and current
+verification results are documented in [HYBRID_RETRIEVAL_REPORT.md](HYBRID_RETRIEVAL_REPORT.md).
+The formatter behavior described below predates the verified-evidence pipeline.
+
 Base: origin/main at 62a59c3cab198af19547f5505cefb4abcfa7c1bf. This port is separate from the dirty develop checkout. It adapts validation and safe errors to main's existing APIs, with no retrieval/provider feature port or lockfile change.
 
 ## Request and outcome contracts

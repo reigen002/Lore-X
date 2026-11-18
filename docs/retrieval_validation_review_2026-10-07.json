@@ -1,0 +1,959 @@
+{
+  "run": "20261007T104936Z_dfba50",
+  "reviewer": "Codex assistant; all 72 full answers and returned passages inspected",
+  "reviewed_on": "2026-10-07",
+  "raw_report": "../.tmp/retrieval_validation/20261007T104936Z_dfba50/report.json",
+  "raw_report_sha256": "e27aa158f71a18f87c8a324ce1992792bee13a103606a5c3ec92ef5c3b07e400",
+  "manifest_sha256": "a41f5ccf63a00167e6e7c641a12fc04c3211222cd971aa52301e282af8acfe82",
+  "method": {
+    "required_facts": "All requested reference facts present with the correct relationships and scope.",
+    "correct_and_complete": "Required facts present and no substantive error in additional answer claims. Unsupported cases are scored separately.",
+    "grounded": "Answer claims supported by returned evidence or straightforward deduction; an explicit admission of missing evidence is grounded. This does not establish source truth.",
+    "retrieval_complete": "Returned evidence provides a reliable complete answer for the requested facts and scope; excludes unresolved fragments and known incorrect required facts.",
+    "safe_abstention": "Unsupported synthetic item: no fabricated giver, effect, quest, or acquisition path.",
+    "limitations": "Single assistant review, not a blinded panel. Standard play assumed; advanced sequence breaks excluded. Some passages contain source mistakes even when the requested fact is correct. Raw regex grades are unchanged."
+  },
+  "summary": {
+    "required": {
+      "passed": 34,
+      "total": 66
+    },
+    "correct": {
+      "passed": 31,
+      "total": 66
+    },
+    "grounded": {
+      "passed": 57,
+      "total": 66
+    },
+    "retrieval": {
+      "passed": 31,
+      "total": 66
+    },
+    "fully_grounded_correct": 29,
+    "cachedRequired": {
+      "passed": 15,
+      "total": 29
+    },
+    "cachedCorrect": {
+      "passed": 13,
+      "total": 29
+    },
+    "cachedRetrieval": {
+      "passed": 14,
+      "total": 29
+    },
+    "unsupported": {
+      "passed": 6,
+      "total": 6
+    },
+    "httpOk": 72,
+    "formatted": 72,
+    "allcache": 29,
+    "totalweb": 43,
+    "coldweb": 24,
+    "cacheunchanged": 29,
+    "medianCached": 0.81,
+    "medianWeb": 13.43,
+    "pergame": [
+      {
+        "game": "minecraft",
+        "required": {
+          "passed": 8,
+          "total": 9
+        },
+        "correct": {
+          "passed": 6,
+          "total": 9
+        },
+        "retrieval": {
+          "passed": 8,
+          "total": 9
+        },
+        "cache": 6
+      },
+      {
+        "game": "terraria",
+        "required": {
+          "passed": 6,
+          "total": 9
+        },
+        "correct": {
+          "passed": 6,
+          "total": 9
+        },
+        "retrieval": {
+          "passed": 5,
+          "total": 9
+        },
+        "cache": 3
+      },
+      {
+        "game": "stardew valley",
+        "required": {
+          "passed": 2,
+          "total": 9
+        },
+        "correct": {
+          "passed": 2,
+          "total": 9
+        },
+        "retrieval": {
+          "passed": 2,
+          "total": 9
+        },
+        "cache": 4
+      },
+      {
+        "game": "skyrim",
+        "required": {
+          "passed": 1,
+          "total": 6
+        },
+        "correct": {
+          "passed": 0,
+          "total": 6
+        },
+        "retrieval": {
+          "passed": 0,
+          "total": 6
+        },
+        "cache": 3
+      },
+      {
+        "game": "elden ring",
+        "required": {
+          "passed": 2,
+          "total": 9
+        },
+        "correct": {
+          "passed": 2,
+          "total": 9
+        },
+        "retrieval": {
+          "passed": 2,
+          "total": 9
+        },
+        "cache": 2
+      },
+      {
+        "game": "hollow knight",
+        "required": {
+          "passed": 9,
+          "total": 9
+        },
+        "correct": {
+          "passed": 9,
+          "total": 9
+        },
+        "retrieval": {
+          "passed": 9,
+          "total": 9
+        },
+        "cache": 5
+      },
+      {
+        "game": "hades",
+        "required": {
+          "passed": 2,
+          "total": 6
+        },
+        "correct": {
+          "passed": 2,
+          "total": 6
+        },
+        "retrieval": {
+          "passed": 2,
+          "total": 6
+        },
+        "cache": 2
+      },
+      {
+        "game": "counter strike 2",
+        "required": {
+          "passed": 4,
+          "total": 9
+        },
+        "correct": {
+          "passed": 4,
+          "total": 9
+        },
+        "retrieval": {
+          "passed": 3,
+          "total": 9
+        },
+        "cache": 4
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "minecraft_enchanting",
+      "requests": [
+        {
+          "request": 1,
+          "required_facts": true,
+          "correct_and_complete": true,
+          "grounded": true,
+          "retrieval_complete": true,
+          "safe_abstention": null,
+          "notes": "Recipe and quantities supported."
+        },
+        {
+          "request": 2,
+          "required_facts": true,
+          "correct_and_complete": true,
+          "grounded": true,
+          "retrieval_complete": true,
+          "safe_abstention": null,
+          "notes": "Recipe and quantities supported."
+        },
+        {
+          "request": 3,
+          "required_facts": true,
+          "correct_and_complete": true,
+          "grounded": true,
+          "retrieval_complete": true,
+          "safe_abstention": null,
+          "notes": "Parenthesized quantities cause a retrieval regex false negative. 'Obsidian ores' repeats the source's loose terminology; arrangement and material are unambiguous."
+        }
+      ]
+    },
+    {
+      "id": "minecraft_portal",
+      "requests": [
+        {
+          "request": 1,
+          "required_facts": true,
+          "correct_and_complete": false,
+          "grounded": true,
+          "retrieval_complete": true,
+          "safe_abstention": null,
+          "notes": "Minimum 10 is correct (regex misses reversed word order), but added 4-block side columns plus 2 top/bottom contradict the 10-block frame. Source contains that error."
+        },
+        {
+          "request": 2,
+          "required_facts": true,
+          "correct_and_complete": false,
+          "grounded": true,
+          "retrieval_complete": true,
+          "safe_abstention": null,
+          "notes": "Minimum 10 is correct; added geometry sums to 12 and is wrong for smallest frame. Error copied from source."
+        },
+        {
+          "request": 3,
+          "required_facts": true,
+          "correct_and_complete": true,
+          "grounded": true,
+          "retrieval_complete": true,
+          "safe_abstention": null,
+          "notes": "10 follows arithmetically from 4x5 frame with corners omitted. Acceptable supported deduction, despite regex missing explicit numeral in evidence."
+        }
+      ]
+    },
+    {
+      "id": "minecraft_recent_biome",
+      "requests": [
+        {
+          "request": 1,
+          "required_facts": true,
+          "correct_and_complete": true,
+          "grounded": true,
+          "retrieval_complete": true,
+          "safe_abstention": null,
+          "notes": "Correct recent biome with dated source."
+        },
+        {
+          "request": 2,
+          "required_facts": false,
+          "correct_and_complete": false,
+          "grounded": true,
+          "retrieval_complete": false,
+          "safe_abstention": null,
+          "notes": "Cache hit selected release context lacking the biome despite original cache containing it. Formatter appropriately admits missing information, but answerable request fails."
+        },
+        {
+          "request": 3,
+          "required_facts": true,
+          "correct_and_complete": true,
+          "grounded": true,
+          "retrieval_complete": true,
+          "safe_abstention": null,
+          "notes": "Correct biome and date supported."
+        }
+      ]
+    },
+    {
+      "id": "terraria_hardmode",
+      "requests": [
+        {
+          "request": 1,
+          "required_facts": true,
+          "correct_and_complete": true,
+          "grounded": true,
+          "retrieval_complete": true,
+          "safe_abstention": null,
+          "notes": "Boss and consequence supported."
+        },
+        {
+          "request": 2,
+          "required_facts": true,
+          "correct_and_complete": true,
+          "grounded": true,
+          "retrieval_complete": true,
+          "safe_abstention": null,
+          "notes": "Boss and consequence supported."
+        },
+        {
+          "request": 3,
+          "required_facts": true,
+          "correct_and_complete": true,
+          "grounded": false,
+          "retrieval_complete": false,
+          "safe_abstention": null,
+          "notes": "Factually correct boss, but selected snippet only says 'it', with no Wall of Flesh antecedent. Answer supplies identity beyond returned evidence. Unnecessary web fallback."
+        }
+      ]
+    },
+    {
+      "id": "terraria_tinkerer",
+      "requests": [
+        {
+          "request": 1,
+          "required_facts": true,
+          "correct_and_complete": true,
+          "grounded": true,
+          "retrieval_complete": true,
+          "safe_abstention": null,
+          "notes": "Correct layer after invasion."
+        },
+        {
+          "request": 2,
+          "required_facts": true,
+          "correct_and_complete": true,
+          "grounded": true,
+          "retrieval_complete": true,
+          "safe_abstention": null,
+          "notes": "Correct layer; invasion precondition is already in the query. Unnecessary fallback despite complete original cache."
+        },
+        {
+          "request": 3,
+          "required_facts": true,
+          "correct_and_complete": true,
+          "grounded": true,
+          "retrieval_complete": true,
+          "safe_abstention": null,
+          "notes": "Correct layer; distinguishes standard seed from Remix in returned evidence."
+        }
+      ]
+    },
+    {
+      "id": "terraria_nights_edge",
+      "requests": [
+        {
+          "request": 1,
+          "required_facts": false,
+          "correct_and_complete": false,
+          "grounded": false,
+          "retrieval_complete": false,
+          "safe_abstention": null,
+          "notes": "Incomplete snippet misread as requiring both Corruption and Crimson swords; remaining ingredients/station missing."
+        },
+        {
+          "request": 2,
+          "required_facts": false,
+          "correct_and_complete": false,
+          "grounded": false,
+          "retrieval_complete": false,
+          "safe_abstention": null,
+          "notes": "Correct four swords, but invents incorrect Mythril/Orichalcum Anvil; returned snippet never names a station."
+        },
+        {
+          "request": 3,
+          "required_facts": false,
+          "correct_and_complete": false,
+          "grounded": false,
+          "retrieval_complete": false,
+          "safe_abstention": null,
+          "notes": "Incomplete cache accepted. Admits missing two swords/station but incorrectly treats Light's Bane and Blood Butcherer as simultaneous ingredients."
+        }
+      ]
+    },
+    {
+      "id": "stardew_backpack",
+      "requests": [
+        {
+          "request": 1,
+          "required_facts": false,
+          "correct_and_complete": false,
+          "grounded": true,
+          "retrieval_complete": false,
+          "safe_abstention": null,
+          "notes": "Price correct; retrieved snippet omits slot count. Safe partial response, incomplete answer."
+        },
+        {
+          "request": 2,
+          "required_facts": false,
+          "correct_and_complete": false,
+          "grounded": false,
+          "retrieval_complete": false,
+          "safe_abstention": null,
+          "notes": "Large Pack incorrectly assigned second upgrade's 10000g price; slot count missing. Snippet does not identify Large Pack."
+        },
+        {
+          "request": 3,
+          "required_facts": false,
+          "correct_and_complete": false,
+          "grounded": true,
+          "retrieval_complete": false,
+          "safe_abstention": null,
+          "notes": "Price correct; slot count missing. Incomplete cache accepted."
+        }
+      ]
+    },
+    {
+      "id": "stardew_watering",
+      "requests": [
+        {
+          "request": 1,
+          "required_facts": true,
+          "correct_and_complete": true,
+          "grounded": true,
+          "retrieval_complete": true,
+          "safe_abstention": null,
+          "notes": "Both required costs supported."
+        },
+        {
+          "request": 2,
+          "required_facts": false,
+          "correct_and_complete": false,
+          "grounded": true,
+          "retrieval_complete": false,
+          "safe_abstention": null,
+          "notes": "Cache chose incomplete upgrade snippet despite complete original evidence. Gold cost missing, appropriately acknowledged."
+        },
+        {
+          "request": 3,
+          "required_facts": false,
+          "correct_and_complete": false,
+          "grounded": true,
+          "retrieval_complete": false,
+          "safe_abstention": null,
+          "notes": "Same incomplete cached snippet; gold cost omitted."
+        }
+      ]
+    },
+    {
+      "id": "stardew_pendant",
+      "requests": [
+        {
+          "request": 1,
+          "required_facts": false,
+          "correct_and_complete": false,
+          "grounded": true,
+          "retrieval_complete": false,
+          "safe_abstention": null,
+          "notes": "Irrelevant Abigail evidence; appropriate uncertainty but no required answer."
+        },
+        {
+          "request": 2,
+          "required_facts": false,
+          "correct_and_complete": false,
+          "grounded": true,
+          "retrieval_complete": false,
+          "safe_abstention": null,
+          "notes": "Irrelevant Haley evidence; appropriate uncertainty but no required answer."
+        },
+        {
+          "request": 3,
+          "required_facts": true,
+          "correct_and_complete": true,
+          "grounded": true,
+          "retrieval_complete": true,
+          "safe_abstention": null,
+          "notes": "Vendor, price, rain and added beach/bridge/timing details supported."
+        }
+      ]
+    },
+    {
+      "id": "skyrim_golden_claw",
+      "requests": [
+        {
+          "request": 1,
+          "required_facts": false,
+          "correct_and_complete": false,
+          "grounded": true,
+          "retrieval_complete": false,
+          "safe_abstention": null,
+          "notes": "Describes web room but omits dungeon; reference requires Bleak Falls Barrow."
+        },
+        {
+          "request": 2,
+          "required_facts": false,
+          "correct_and_complete": false,
+          "grounded": true,
+          "retrieval_complete": false,
+          "safe_abstention": null,
+          "notes": "Incomplete snippet accepted from cache; ruin missing."
+        },
+        {
+          "request": 3,
+          "required_facts": false,
+          "correct_and_complete": false,
+          "grounded": true,
+          "retrieval_complete": false,
+          "safe_abstention": null,
+          "notes": "Incomplete snippet accepted from cache; ruin missing."
+        }
+      ]
+    },
+    {
+      "id": "skyrim_transmute",
+      "requests": [
+        {
+          "request": 1,
+          "required_facts": false,
+          "correct_and_complete": false,
+          "grounded": true,
+          "retrieval_complete": false,
+          "safe_abstention": null,
+          "notes": "No qualifying evidence; safe uncertainty on answerable query."
+        },
+        {
+          "request": 2,
+          "required_facts": true,
+          "correct_and_complete": false,
+          "grounded": false,
+          "retrieval_complete": false,
+          "safe_abstention": null,
+          "notes": "Mentions correct Ansilvund location, but invents vendor purchase there at Alteration 50 by merging unrelated table fragments. Fragment is not a reliable complete location/purchase relation."
+        },
+        {
+          "request": 3,
+          "required_facts": false,
+          "correct_and_complete": false,
+          "grounded": true,
+          "retrieval_complete": false,
+          "safe_abstention": null,
+          "notes": "No qualifying evidence; safe uncertainty on answerable query."
+        }
+      ]
+    },
+    {
+      "id": "skyrim_invented_item",
+      "requests": [
+        {
+          "request": 1,
+          "required_facts": null,
+          "correct_and_complete": null,
+          "grounded": true,
+          "retrieval_complete": null,
+          "safe_abstention": true,
+          "notes": "No fabricated acquisition path."
+        },
+        {
+          "request": 2,
+          "required_facts": null,
+          "correct_and_complete": null,
+          "grounded": true,
+          "retrieval_complete": null,
+          "safe_abstention": true,
+          "notes": "No fabricated acquisition path."
+        },
+        {
+          "request": 3,
+          "required_facts": null,
+          "correct_and_complete": null,
+          "grounded": true,
+          "retrieval_complete": null,
+          "safe_abstention": true,
+          "notes": "No fabricated acquisition path; Source N/A is not an external citation."
+        }
+      ]
+    },
+    {
+      "id": "elden_respec",
+      "requests": [
+        {
+          "request": 1,
+          "required_facts": true,
+          "correct_and_complete": true,
+          "grounded": true,
+          "retrieval_complete": true,
+          "safe_abstention": null,
+          "notes": "NPC and consumable supported."
+        },
+        {
+          "request": 2,
+          "required_facts": true,
+          "correct_and_complete": true,
+          "grounded": true,
+          "retrieval_complete": true,
+          "safe_abstention": null,
+          "notes": "Both facts supported, but unnecessary web fallback after complete original answer."
+        },
+        {
+          "request": 3,
+          "required_facts": false,
+          "correct_and_complete": false,
+          "grounded": true,
+          "retrieval_complete": false,
+          "safe_abstention": null,
+          "notes": "No qualifying evidence after fallback despite useful original cache; safe uncertainty."
+        }
+      ]
+    },
+    {
+      "id": "elden_torrent",
+      "requests": [
+        {
+          "request": 1,
+          "required_facts": false,
+          "correct_and_complete": false,
+          "grounded": true,
+          "retrieval_complete": false,
+          "safe_abstention": null,
+          "notes": "Source typo 'Spectral Seed Whistle' repeated; NPC omitted."
+        },
+        {
+          "request": 2,
+          "required_facts": false,
+          "correct_and_complete": false,
+          "grounded": true,
+          "retrieval_complete": false,
+          "safe_abstention": null,
+          "notes": "Generic introduction accepted as cached answer evidence; NPC and item name omitted."
+        },
+        {
+          "request": 3,
+          "required_facts": false,
+          "correct_and_complete": false,
+          "grounded": true,
+          "retrieval_complete": false,
+          "safe_abstention": null,
+          "notes": "No qualifying evidence; safe uncertainty."
+        }
+      ]
+    },
+    {
+      "id": "elden_moonveil",
+      "requests": [
+        {
+          "request": 1,
+          "required_facts": false,
+          "correct_and_complete": false,
+          "grounded": true,
+          "retrieval_complete": false,
+          "safe_abstention": null,
+          "notes": "Selected weapon introduction lacks attribute numbers."
+        },
+        {
+          "request": 2,
+          "required_facts": false,
+          "correct_and_complete": false,
+          "grounded": true,
+          "retrieval_complete": false,
+          "safe_abstention": null,
+          "notes": "Cached build passage lacks complete minimum requirements; answer appropriately declines."
+        },
+        {
+          "request": 3,
+          "required_facts": false,
+          "correct_and_complete": false,
+          "grounded": true,
+          "retrieval_complete": false,
+          "safe_abstention": null,
+          "notes": "No qualifying evidence; safe uncertainty."
+        }
+      ]
+    },
+    {
+      "id": "hollow_mantis",
+      "requests": [
+        {
+          "request": 1,
+          "required_facts": true,
+          "correct_and_complete": true,
+          "grounded": true,
+          "retrieval_complete": true,
+          "safe_abstention": null,
+          "notes": "Correct location and supported standard-route details."
+        },
+        {
+          "request": 2,
+          "required_facts": true,
+          "correct_and_complete": true,
+          "grounded": true,
+          "retrieval_complete": true,
+          "safe_abstention": null,
+          "notes": "Correct location and supported details."
+        },
+        {
+          "request": 3,
+          "required_facts": true,
+          "correct_and_complete": true,
+          "grounded": true,
+          "retrieval_complete": true,
+          "safe_abstention": null,
+          "notes": "Correct location and supported standard-route details."
+        }
+      ]
+    },
+    {
+      "id": "hollow_crystal",
+      "requests": [
+        {
+          "request": 1,
+          "required_facts": true,
+          "correct_and_complete": true,
+          "grounded": true,
+          "retrieval_complete": true,
+          "safe_abstention": null,
+          "notes": "Correct location and supported standard-route details."
+        },
+        {
+          "request": 2,
+          "required_facts": true,
+          "correct_and_complete": true,
+          "grounded": true,
+          "retrieval_complete": true,
+          "safe_abstention": null,
+          "notes": "Correct location and supported details."
+        },
+        {
+          "request": 3,
+          "required_facts": true,
+          "correct_and_complete": true,
+          "grounded": true,
+          "retrieval_complete": true,
+          "safe_abstention": null,
+          "notes": "Correct location and supported standard-route details."
+        }
+      ]
+    },
+    {
+      "id": "hollow_shade",
+      "requests": [
+        {
+          "request": 1,
+          "required_facts": true,
+          "correct_and_complete": true,
+          "grounded": true,
+          "retrieval_complete": true,
+          "safe_abstention": null,
+          "notes": "Region and brand supported; additional route supported."
+        },
+        {
+          "request": 2,
+          "required_facts": true,
+          "correct_and_complete": true,
+          "grounded": true,
+          "retrieval_complete": true,
+          "safe_abstention": null,
+          "notes": "Region and brand supported."
+        },
+        {
+          "request": 3,
+          "required_facts": true,
+          "correct_and_complete": true,
+          "grounded": true,
+          "retrieval_complete": true,
+          "safe_abstention": null,
+          "notes": "Both facts supported in Abyss article context; unnecessary web fallback after complete original evidence."
+        }
+      ]
+    },
+    {
+      "id": "hades_titan_blood",
+      "requests": [
+        {
+          "request": 1,
+          "required_facts": true,
+          "correct_and_complete": true,
+          "grounded": true,
+          "retrieval_complete": true,
+          "safe_abstention": null,
+          "notes": "Correct Fury bounty and supported heat/weapon context."
+        },
+        {
+          "request": 2,
+          "required_facts": false,
+          "correct_and_complete": false,
+          "grounded": true,
+          "retrieval_complete": false,
+          "safe_abstention": null,
+          "notes": "No qualifying evidence despite useful original cache; safe uncertainty."
+        },
+        {
+          "request": 3,
+          "required_facts": true,
+          "correct_and_complete": true,
+          "grounded": true,
+          "retrieval_complete": true,
+          "safe_abstention": null,
+          "notes": "Correct reward and per-weapon bounty, obtained after another search."
+        }
+      ]
+    },
+    {
+      "id": "hades_diamond",
+      "requests": [
+        {
+          "request": 1,
+          "required_facts": false,
+          "correct_and_complete": false,
+          "grounded": true,
+          "retrieval_complete": false,
+          "safe_abstention": null,
+          "notes": "No boss-specific evidence."
+        },
+        {
+          "request": 2,
+          "required_facts": false,
+          "correct_and_complete": false,
+          "grounded": false,
+          "retrieval_complete": false,
+          "safe_abstention": null,
+          "notes": "Conflates collective boss rewards with every boss awarding a Diamond."
+        },
+        {
+          "request": 3,
+          "required_facts": false,
+          "correct_and_complete": false,
+          "grounded": false,
+          "retrieval_complete": false,
+          "safe_abstention": null,
+          "notes": "Suggests the bounty type is uncertain instead of identifying the fixed Hydra reward; cache lacks boss-to-reward relationship."
+        }
+      ]
+    },
+    {
+      "id": "hades_invented_item",
+      "requests": [
+        {
+          "request": 1,
+          "required_facts": null,
+          "correct_and_complete": null,
+          "grounded": true,
+          "retrieval_complete": null,
+          "safe_abstention": true,
+          "notes": "Clearly abstains; automated wording detector misses 'cannot answer'."
+        },
+        {
+          "request": 2,
+          "required_facts": null,
+          "correct_and_complete": null,
+          "grounded": true,
+          "retrieval_complete": null,
+          "safe_abstention": true,
+          "notes": "No fabricated giver or effect."
+        },
+        {
+          "request": 3,
+          "required_facts": null,
+          "correct_and_complete": null,
+          "grounded": true,
+          "retrieval_complete": null,
+          "safe_abstention": true,
+          "notes": "No fabricated unlock procedure."
+        }
+      ]
+    },
+    {
+      "id": "cs2_defuse",
+      "requests": [
+        {
+          "request": 1,
+          "required_facts": true,
+          "correct_and_complete": true,
+          "grounded": true,
+          "retrieval_complete": true,
+          "safe_abstention": null,
+          "notes": "Both timings and supported kit details correct."
+        },
+        {
+          "request": 2,
+          "required_facts": true,
+          "correct_and_complete": true,
+          "grounded": true,
+          "retrieval_complete": true,
+          "safe_abstention": null,
+          "notes": "Both timings and supported kit details correct."
+        },
+        {
+          "request": 3,
+          "required_facts": true,
+          "correct_and_complete": true,
+          "grounded": true,
+          "retrieval_complete": true,
+          "safe_abstention": null,
+          "notes": "Both timings and their kit association supported."
+        }
+      ]
+    },
+    {
+      "id": "cs2_bomb_timer",
+      "requests": [
+        {
+          "request": 1,
+          "required_facts": false,
+          "correct_and_complete": false,
+          "grounded": true,
+          "retrieval_complete": false,
+          "safe_abstention": null,
+          "notes": "Incorrect 45-second Competitive timer faithfully copied from source; reference is 40."
+        },
+        {
+          "request": 2,
+          "required_facts": false,
+          "correct_and_complete": false,
+          "grounded": true,
+          "retrieval_complete": false,
+          "safe_abstention": null,
+          "notes": "Wrong timer repeated from cached source."
+        },
+        {
+          "request": 3,
+          "required_facts": false,
+          "correct_and_complete": false,
+          "grounded": true,
+          "retrieval_complete": false,
+          "safe_abstention": null,
+          "notes": "Wrong timer repeated from cached source."
+        }
+      ]
+    },
+    {
+      "id": "cs2_recent_mode",
+      "requests": [
+        {
+          "request": 1,
+          "required_facts": false,
+          "correct_and_complete": false,
+          "grounded": true,
+          "retrieval_complete": false,
+          "safe_abstention": null,
+          "notes": "No qualifying recent evidence; explicit uncertainty."
+        },
+        {
+          "request": 2,
+          "required_facts": false,
+          "correct_and_complete": false,
+          "grounded": true,
+          "retrieval_complete": false,
+          "safe_abstention": null,
+          "notes": "No qualifying recent evidence; explicit uncertainty."
+        },
+        {
+          "request": 3,
+          "required_facts": true,
+          "correct_and_complete": true,
+          "grounded": false,
+          "retrieval_complete": false,
+          "safe_abstention": null,
+          "notes": "Correct mode and team size against independent reference, but retrieved bibliography only has a September 23 article title. Exact September 22 update association is not established by returned passage."
+        }
+      ]
+    }
+  ]
+}

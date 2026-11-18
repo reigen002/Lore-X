@@ -1,14 +1,14 @@
 from datetime import datetime
-from typing import Annotated
 import logging
 import os
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel, StringConstraints
+from fastapi.responses import FileResponse, RedirectResponse, JSONResponse
+from pydantic import BaseModel
 
 from rpgagents.conversation_store import ConversationStore
+from rpgagents.input_validation import RequiredText
 from rpgagents.main import quick_search
 
 # Setup logging
@@ -30,16 +30,19 @@ app.add_middleware(
 )
 
 conversation_store = ConversationStore()
-RequiredText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
 @app.exception_handler(Exception)
 async def unhandled_api_exception(request, exc):
     logger.exception("Unhandled API exception")
-    return JSONResponse(
-        status_code=500,
-        content={"detail": "Unable to process your request. Please try again later."},
-    )
+    return JSONResponse(status_code=500,
+                        content={"detail": "Unable to process your request. Please try again later."})
+
+
+@app.get("/", include_in_schema=False)
+def root():
+    return RedirectResponse(url="/docs")
+
 
 class QueryRequest(BaseModel):
     game_name: RequiredText
@@ -87,7 +90,7 @@ class ChatResponse(BaseModel):
 
 @app.get("/health")
 def health_check():
-    return {"status": "online", "model": "groq/qwen/qwen3.6-27b", "version": "2.0.0"}
+    return {"status": "online", "model": "groq/qwen/qwen3.8-27b", "version": "2.0.0"}
 
 
 @app.get("/widget")

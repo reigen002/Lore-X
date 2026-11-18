@@ -2,20 +2,24 @@
 
 **FastAPI backend with CrewAI multi-agent system, ChromaDB RAG, and smart rate limit fallback.**
 
+For the managed BM25/vector pipeline, incremental document lifecycle, optional
+reranker and verified results, see the [root README](../../README.md) and
+[technical report](../../docs/HYBRID_RETRIEVAL_REPORT.md).
+
 Core backend service that powers the game assistant sidebar widget. Handles intelligent search routing, conversation persistence, and seamless LLM fallback when API quotas are exhausted.
 
 ## ✨ Key Features
 
-*   **FastAPI REST API**: Six domain operations, plus health and widget routes
+*   **FastAPI REST API**: 7 endpoints for chat, conversations, and widget serving
 *   **🧠 Intelligent Query Routing**:
-  *   **HTTP path**: Retrieve cached/web snippets, then invoke Groq formatting
-    *   **Formatting failure**: Return raw snippets with the existing HTTP 200 response
-    *   **CLI path**: Separate CrewAI agent workflow
+  *   **API `/chat` path**: ChromaDB retrieval, trusted web fallback, and bounded Groq evidence assessment
+    *   **Fallback**: Uncertainty if evidence assessment is unavailable
+    *   **CLI agent path**: Full CrewAI execution through `main.py`
 *   **Hybrid Search Engine**:
-    *   **ChromaDB RAG**: Semantic search on cached game data (instant, free)
+    *   **ChromaDB RAG**: Semantic search and local reranking of cached game data
     *   **Web Search**: Serper API + DuckDuckGo for non-cached queries
     *   **Auto-Indexing**: Web results automatically cached for future queries
-    *   **Relevance Filter**: 0.45 distance threshold; factual accuracy is not established by this setting
+    *   **Relevance Checks**: Game/item/season validation plus passage reranking
 *   **Persistent Conversations**:
     *   SQLite database with game-level separation
     *   Message history with timestamps
@@ -29,15 +33,15 @@ Core backend service that powers the game assistant sidebar widget. Handles inte
 ### Prerequisites
 | Component | Version |
 |-----------|---------|
-| **Python** | 3.10–3.13 |
+| **Python** | 3.10+ |
 | **Groq API Key** | [Get here](https://console.groq.com/keys) |
 | **Serper API Key** | [Get here](https://serper.dev/) |
 
 ### Installation
 
-1. **Install dependencies from the repository root** (where the package metadata lives)
+1. **Install dependencies** (in this directory)
    ```bash
-   python -m pip install -e .
+   pip install -e .
    ```
 
 2. **Configure API keys** (create `.env` in project root)
@@ -47,19 +51,25 @@ Core backend service that powers the game assistant sidebar widget. Handles inte
    CHROMA_DB_PATH=./chroma_db
    ```
 
+   API, CLI, and MCP share `<repository root>/chroma_db` by default. Relative
+   `CHROMA_DB_PATH` overrides resolve from the repository root, regardless of
+   the launch directory; absolute paths are also supported.
+
 ### Run Backend
 
-From the repository root in the activated environment:
+```bash
+# Option 1: Start API server from the repository root (recommended for widget)
+python -m uvicorn rpgagents.api:app --app-dir backend/rpgagents/src --host 127.0.0.1 --port 8000
 
-~~~powershell
-python -m uvicorn rpgagents.api:app --app-dir backend/rpgagents/src --env-file .env --host 127.0.0.1 --port 8000
-~~~
+# Option 2: Start API server from this directory
+python -m uvicorn rpgagents.api:app --app-dir src --host 127.0.0.1 --port 8000
 
-Create the root .env first. A configured CHROMA_DB_PATH remains relative to the launch directory in this main-based implementation; no shared-path migration is included. The interactive CrewAI CLI can be launched with python -m rpgagents.main after installation.
+# Option 3: Interactive CLI
+python -m rpgagents.main
+```
 
-API documentation: http://127.0.0.1:8000/docs. The current widget asset is absent, so GET /widget returns 404; serve the separate frontend directory for the sidebar.
-
-See [main backend reliability](../../docs/MAIN_BACKEND_RELIABILITY.md) for the tested request/failure contract and offline commands. There is no MCP server or console entry point on this baseline.
+✅ API running on: **http://127.0.0.1:8000**
+📖 OpenAPI docs: **http://127.0.0.1:8000/docs**
 
 ## 📡 API Endpoints
 
@@ -102,18 +112,74 @@ Fetch all messages in conversation
 ### Widget
 ```
 GET /widget
-Currently returns 404 because the expected static asset is absent
+Serves embeddable HTML sidebar UI
 ```
 
 ## 🧠 Query Processing Pipeline
 
-POST /chat validates required text, creates or reuses a conversation, and commits the user message. quick_search invokes rag_then_format: GameSearchTool retrieves cached snippets or performs its existing web fallback, then Groq formats the retrieved text. Formatting exceptions return raw snippets. An escaping retrieval/initialization failure invokes direct search; its errors now return safe text. The assistant string is committed separately.
+### Flow Diagram
+```
+POST /chat
+    ↓
+quick_search(game_name, query)
+    ├─ GameSearchTool → ChromaDB or trusted web fallback
+    ├─ Auto-index only relevant gaming results
+    ├─ Groq assesses evidence; render source quotations
+    └─ Return uncertainty if assessment fails
 
-POST /ask uses the same answer path without conversation writes. Neither endpoint has a typed outcome discriminator: handled no-information and search-failure strings can still use HTTP 200. Unexpected API exceptions use safe HTTP 500 JSON and server tracebacks.
+    ↓
+ConversationStore.add_message()
+    ├─ Store user message
+    └─ Store assistant response
 
-Retrying an existing conversation appends another user message and, on success, an assistant message. A generation exception can leave the first user message committed. No idempotency or whole-turn atomicity is implemented. The connection-lifetime fix preserves these separate commits.
+    ↓
+Response to client
+    └─ conversation_id, answer, timestamp
+```
 
-The existing distance threshold and indexing behavior are unchanged. This patch adds no BM25/vector fusion, expanded context, corrective web rounds, provider admission logic or evidence assessment.
+### Search Strategy
+
+**Scenario 1: First Query (No Cache)**
+```
+Query: "best Valorant agent for beginners?"
+  ↓
+quick_search() → rag_then_format()
+  ├─ GameSearchTool searches ChromaDB → not found
+  └─ Fallback to web search
+     └─ Serper API returns 10 results
+        └─ Results indexed in ChromaDB ✅
+  ↓
+Assess evidence and render validated quotations
+  ↓
+Response sent + stored in SQLite
+```
+
+**Scenario 2: Cached Query**
+```
+Query: "Valorant agents for new players?"
+  ↓
+quick_search() → rag_then_format()
+  ├─ ChromaDB retrieves up to 30 candidates
+  │  Validate game/item/season/freshness, then rerank passages locally
+  └─ No web search needed
+  ↓
+Groq assesses cached evidence; render validated quotations
+  ↓
+Response sent (0 web-search calls; 1 Groq evidence assessment)
+```
+
+**Scenario 3: Rate Limit Hit**
+```
+Query: "Elden Ring build?"
+  ↓
+crew_search() attempts → Groq rate limit exceeded ❌
+  └─ Catches "429" or "RESOURCE_EXHAUSTED"
+  ↓
+Fallback: direct_search() [no LLM]
+  └─ Returns raw search results
+  ↓
+Response continues working ✅ (graceful degradation)
+```
 
 ## 🏗️ Architecture
 
@@ -121,7 +187,7 @@ The existing distance threshold and indexing behavior are unchanged. This patch 
 ```
 src/rpgagents/
 ├── main.py                    # Entry point, CLI, API startup
-├── api.py                     # Six domain operations plus health/widget
+├── api.py                     # FastAPI app, 7 endpoints
 ├── crew.py                    # CrewAI agents definition
 ├── conversation_store.py      # SQLite conversation storage
 │
@@ -141,31 +207,30 @@ src/rpgagents/
 CREATE TABLE conversations (
     id TEXT PRIMARY KEY,
     game_name TEXT NOT NULL,
-    title TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-);
-CREATE INDEX idx_conversations_game ON conversations(game_name);
+    title TEXT,
+    created_at TIMESTAMP,
+    updated_at TIMESTAMP
+)
+CREATE INDEX idx_game_name ON conversations(game_name)
 ```
 
 #### messages table
 ```sql
 CREATE TABLE messages (
     id TEXT PRIMARY KEY,
-    conversation_id TEXT NOT NULL,
-    role TEXT NOT NULL,  -- 'user' or 'assistant'
-    content TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    FOREIGN KEY(conversation_id) REFERENCES conversations(id)
-);
-CREATE INDEX idx_messages_conversation ON messages(conversation_id, created_at);
+    conversation_id TEXT FOREIGN KEY,
+    role TEXT,  -- 'user' or 'assistant'
+    content TEXT,
+    created_at TIMESTAMP
+)
+CREATE INDEX idx_conversation ON messages(conversation_id)
 ```
 
-Location: <repository root>/backend/knowledge/conversations.sqlite3. Game names are metadata and filters; existing conversation IDs are not checked against the request game.
+Location: `knowledge/conversations.sqlite3`
 
 ### ChromaDB Structure
 
-**Location**: `chroma_db/`
+**Location**: `<repository root>/chroma_db/` (shared by API, CLI, and MCP)
 
 **Collections**: One per game
 - `game_valorant`
@@ -174,37 +239,62 @@ Location: <repository root>/backend/knowledge/conversations.sqlite3. Game names 
 - etc.
 
 **Documents**: Web search results, indexed automatically
-- **Metadata**: game_id and source
+- **Metadata**: game ID, source URL/title, retrieval time, and available publication/update dates and season
 - **Embedding**: Sentence Transformers (all-MiniLM-L6-v2)
-- **Distance Threshold**: 0.45 (strict relevance filter)
+- **Distance metric**: Cosine distance (`hnsw:space=cosine`)
+- **Candidate count**: Up to 30, followed by validation, local ranking and up to 12 assessed passages
 
 ## ⚙️ Configuration
 
-### Relevance Threshold (RAG)
-**File**: [tools/game_search_tool.py](src/rpgagents/tools/game_search_tool.py#L86)
-**Current**: `0.45`
-- Cached snippets below this distance are eligible for return; no eligible snippets trigger web fallback.
-- The displayed distance-derived percentage is not a calibrated probability of factual correctness.
+### Cache Relevance and Freshness
 
-### Response Format and LLM Settings
+`GameSearchTool.search()` returns a structured retrieval result. Chroma retrieves up to 30 chunks; metadata and scope checks precede local cross-encoder ranking. Up to 12 diverse passages reach the Groq evidence assessor. Relevance scores order passages; every requested fact and condition must be supported before the result can use the cache route.
 
-The HTTP path requests a 2–4 sentence answer from Groq qwen/qwen3.6-27b at temperature 0.2 with max_tokens=2048. Formatting failures preserve raw snippets. The separate CrewAI CLI uses its task configuration and a Groq LLM at temperature 0.3. Provider/model configuration is unchanged by this reliability patch.
+The same contract assesses cached and web evidence. Unknown citations, invented quotations, malformed provider output, missing facts and conflicting requirements prevent complete cache acceptance. Open-ended latest/current requests additionally require evidenced current status. Explicit historical versions/dates do not need proof that they remain the latest.
+
+Incomplete cached evidence triggers one web-search invocation, then one assessment of fresh plus compatible cached passages. There are at most two assessment calls per request. Web search itself may perform several prepared queries and fetch up to six pages. Extraction preserves short facts, lists, infobox fields and labeled table rows, including row/column spans. Source metadata records full pages, snippets or mixed content. Ranking precedes the 12,000-character page budget.
+
+The cache and live assessment use identical passage units. Stable source IDs avoid duplicates caused by input order. Refresh removes obsolete source chunks only after a successful replacement upsert; replaced source text is excluded from the final assessment.
+
+Existing game/item/platform/mode/season/source checks remain. `CACHE_FRESHNESS_TTL_SECONDS` defaults to 3600 for time-sensitive reuse; known source dates must be valid and within 90 days. Recent retrieval alone does not prove latest status. Stable questions can reuse undated legacy evidence. Maintained wikis and official sites are preferred while other relevant sources remain eligible.
+
+`rag_then_format()` now renders only validated source quotations and attached citations. A partial answer states its limits; assessment/provider failures return uncertainty. The API no longer makes a separate generative formatting call or returns unchecked snippets on assessor failure.
+
+### Response Format
+The HTTP API renders validated source quotations with mapped source URLs and explicit uncertainty when evidence is partial. CrewAI CLI tasks use the separate [config/tasks.yaml](src/rpgagents/config/tasks.yaml) response instructions.
+
+### LLM Settings
+The API evidence assessor lives in [answer_evidence.py](src/rpgagents/tools/answer_evidence.py): model `qwen/qwen3.8-27b`, temperature 0, 4096 maximum output tokens, 35-second timeout and no SDK retries. The following settings apply to the separate CrewAI CLI loop:
+**File**: [crew.py](src/rpgagents/crew.py)
+**Temperature**: 0.3 (more deterministic, less creative)
+**Model**: `groq/qwen/qwen3.8-27b`
+**Max Tokens**: None (default)
 
 ### Web Search
 **Primary**: Serper API (google.serper.dev)
 **Fallback**: DuckDuckGo (ddgs package)
 **Filters**:
 - Language: English only
-- Domains: Prefer trusted gaming wikis; other unblocked results may also be included
+- Domains: Maintained game wikis, official publishers and relevant independent guides
 - Blocks: Non-English sites (baidu.com, qq.com, etc.)
 
 ## 🔄 Error Handling
 
-Required game_name, query and message fields are trimmed and must contain at least one character. Missing, incompatible or blank required text returns 422 before search/provider calls or database writes. Optional titles, filters and IDs retain their previous contract.
+### Rate Limit (429)
+An evidence-assessment rate limit never authorizes a cache hit. Cached assessment failures trigger the bounded web fallback, and unavailable final assessment returns uncertainty. The separate `crew_search()` CLI path retains its direct-search fallback; direct search now also assesses evidence.
 
-HTTP 200 can contain formatted text, raw snippet fallback, no-information text or safe handled search-error text. Formatting exceptions, including rate limits, return raw snippets and log a traceback. Unexpected /ask, /chat and CRUD exceptions produce safe HTTP 500 JSON; diagnostic details remain server-side. Unknown conversation reads still return 404; an unknown ID supplied to /chat creates a new conversation.
+### No Results
+**Behavior**:
+1. ChromaDB search → No complete supported evidence
+2. Falls back to web search
+3. Caches new results
+4. Retries with cache on future queries
 
-Each message commits separately. Retries append; partial turns remain possible. The connection context closes SQLite handles after success or failure without making a whole turn atomic. There is no MCP interface on this main-based checkout.
+### Network Errors
+**Behavior**:
+- Serper API down → Falls back to DuckDuckGo
+- DuckDuckGo also down → Returns cached results only
+- Returns error message to client if no fallback available
 
 ## 📊 Technologies
 
@@ -216,7 +306,7 @@ Each message commits separately. Retries append; partial turns remain possible. 
 | **Embeddings** | Sentence Transformers | Vector generation |
 | **Search** | Serper API + DuckDuckGo | Web search |
 | **Web Scraping** | BeautifulSoup4 | Extract search results |
-| **LLM** | Groq qwen/qwen3.6-27b | Response formatting |
+| **LLM** | Groq qwen/qwen3.8-27b | Evidence assessment |
 | **Agents** | CrewAI | Multi-agent orchestration |
 | **Database** | SQLite | Message storage |
 | **Task Queue** | Optional: Celery/Redis | Async processing |
@@ -231,23 +321,18 @@ curl -X POST http://127.0.0.1:8000/chat \
 ```
 
 ### Test Caching
-This is an optional live observation, outside the offline reliability suite. With a previously unindexed game, inspect the web-search and indexing logs on the first query. Repeat the query and inspect whether eligible cached snippets were returned. A repeat query can still search again if cached snippets fail the distance filter; no hit rate or speedup is claimed.
+1. Query 1: "Valorant agent tips" → uses web search
+2. Query 2: Same query again → assess sufficient cached evidence without web search
+3. Check logs for `"Local Source"` vs `"Web Index"`
 
-### Offline Reliability Tests
-
-From the repository root in the activated environment:
-
-~~~powershell
-python -m unittest discover -s backend/rpgagents/tests -p 'test_api_reliability.py'
-python -m unittest discover -s backend/rpgagents/tests -p 'test_conversation_store.py'
-python -m unittest discover -s backend/rpgagents/tests -p 'test_*.py'
-~~~
-
-Tests use temporary SQLite, mocked external calls, and guards against normal Chroma access and model downloads. They assert client responses, diagnostic tracebacks and committed state; invalid-input tests also inspect SQL traces for attempted writes. No live quota exhaustion is needed. Main had no pre-existing automated suite; these tests do not import develop's evaluator or its live tests.
+### Test Rate Limit Fallback
+1. Make enough queries to hit your Groq rate limit
+2. Next query should return results (no error)
+3. Check logs for `"Fallback: direct_search()"`
 
 ### Check Database
 ```bash
-sqlite3 -readonly backend/knowledge/conversations.sqlite3
+sqlite3 knowledge/conversations.sqlite3
 sqlite> SELECT * FROM conversations;
 sqlite> SELECT * FROM messages;
 ```
@@ -312,13 +397,56 @@ pip install -e . --force-reinstall --no-deps
 
 ### "No results found"
 1. Verify ChromaDB is initialized: `ls chroma_db/`
-2. Check distance threshold isn't too strict
+2. Inspect metadata filters, selected passages and missing/conflicting assessment requirements
 3. Try web search with: `SERPER_API_KEY` set
 
 ### "API won't start"
 1. Verify port 8000 is free: `lsof -i :8000`
 2. Check Python version: `python --version` (need 3.10+)
 3. Verify dependencies: `pip list | grep fastapi`
+
+## Live cache reuse tests
+
+From the repository root, run:
+
+```powershell
+.venv/Scripts/python.exe backend/rpgagents/tests/test_live_cache_reuse.py --live
+```
+
+This opt-in suite loads `backend/rpgagents/.env` and clears only
+`game_gta_vice_city`, `game_valorant`, and `game_red_dead_redemption_2` in the
+configured shared Chroma directory. It leaves the newly indexed evidence in
+those collections after the run. It requires real Serper and Groq credentials
+and network access; normal unittest discovery skips it.
+
+For each game it posts an original question and a paraphrase to the real
+`api.py` `/ask` endpoint through FastAPI's `TestClient`. It checks the initial
+web search, subsequent cache hit with zero web-search calls, real reranker
+execution, unchanged chunks on reuse, expected facts in both retrieved context
+and formatted answers, and citations grounded in that context. Wrappers observe
+the real implementations without substituting responses or model scores.
+
+The questions cover Vice City's PC health cheat, Valorant's full/half Spike
+defuse times, and the white Arabian's story-mode location in RDR2. Expected facts
+and independent reference URLs are recorded with each case. These are focused
+factual checks, not a comprehensive correctness evaluation of every sentence.
+
+The JSON report at `.tmp/multi_game_cache_reuse.json` includes both answers,
+retrieved passages, reranker scores, source metadata, cache counts, timings,
+individual checks, and whether unrelated collections remained unchanged.
+Use `--report <path>` to retain a separate report for another run.
+
+## Broader retrieval validation
+
+An additional opt-in suite covers eight games with 24 scenarios, 72 real backend
+requests, and 12 controlled cache probes. It uses a fresh evaluation directory
+and preserves the configured production cache. Each paraphrase starts from the
+original request's indexed snapshot. See the [protocol and commands](../../docs/RETRIEVAL_VALIDATION.md)
+for case definitions, scoring limits, isolation, and full-answer review.
+
+```powershell
+.venv/Scripts/python.exe backend/rpgagents/tests/evaluate_retrieval.py --live
+```
 
 ## 📄 License
 

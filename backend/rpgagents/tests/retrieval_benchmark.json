@@ -1,0 +1,714 @@
+{
+  "schema_version": 1,
+  "authored_fixture": true,
+  "provenance": "Original synthetic prose authored for this retrieval benchmark. All four game namespaces, characters, mechanics and fixture:// sources are fictional. No imported game corpus, external reference, factual accuracy validation, or corpus-scale claim.",
+  "judgment_policy": "Curated query-specific relevance: 3 directly answers the need, 2 substantial supporting evidence, 1 useful partial context. Unlisted same-namespace documents are judged nonrelevant. Labels are authored, not independently adjudicated.",
+  "documents": [
+    {
+      "game_id": "aster_reach",
+      "source": "fixture://aster_reach/xyrn_drive",
+      "text": "The Xyrn-9 drive jumps between stars only when its phase reservoir reaches eighty units. Empty fuel cells do not charge the phase reservoir. Docked ships can charge from a station tether.",
+      "document_id": "doc_8f0a58e3ca2aa2ee14ff29abfb879bb9dfcd991f9be8677ee02b3bc7f353fc6e"
+    },
+    {
+      "game_id": "aster_reach",
+      "source": "fixture://aster_reach/phase_tether",
+      "text": "A station tether supplies phase charge while the ship is docked. Connect the blue port and wait until the reservoir meter reaches eighty before engaging the Xyrn-9 jump drive.",
+      "document_id": "doc_815f77a027d04ed0f4ee5f0cde879c2ec5f076d36069cbe341deb1b96cf3e048"
+    },
+    {
+      "game_id": "aster_reach",
+      "source": "fixture://aster_reach/quiet_hull",
+      "text": "Silent running reduces engine noise by shutting down external lamps and limiting thrust. Patrol drones follow noise trails; a slow unlit approach can pass behind them without combat.",
+      "document_id": "doc_f81fcd028fad9590e5b7fd4bc67ecc8e1e6b3086c081c1e3177761b84ad7a4ad"
+    },
+    {
+      "game_id": "aster_reach",
+      "source": "fixture://aster_reach/patrol_decoy",
+      "text": "To distract a patrol drone, eject a noise beacon away from the intended route. The beacon draws sensors for twenty seconds. Silent running remains useful after the drone turns.",
+      "document_id": "doc_4abf4300b128a85e550ac85f770d246ebed959bfef26628d3e8f9b3239bfca8f"
+    },
+    {
+      "game_id": "aster_reach",
+      "source": "fixture://aster_reach/suit_heat",
+      "text": "An explorer taking heat damage in the ash belt needs a reflective suit lining. Drinking water restores stamina but does not stop thermal injury; seek shade until the lining is fitted.",
+      "document_id": "doc_1bf003e18e19a2d4d4f942068af77eaab42b45d97047622d4b185dc5f1d62ccd"
+    },
+    {
+      "game_id": "aster_reach",
+      "source": "fixture://aster_reach/radiation_lining",
+      "text": "Lead weave prevents radiation sickness near wrecked reactors. It offers no protection against the ash belt's heat. Reflective lining and lead weave occupy separate suit slots.",
+      "document_id": "doc_405759abea5efdcc06272233c9e884946e24123097354064ffc644def76c0490"
+    },
+    {
+      "game_id": "aster_reach",
+      "source": "fixture://aster_reach/cargo_salvage",
+      "text": "Recover an intact cargo crate by disabling its magnetic lock with the salvage cutter. Shooting the crate destroys its contents. The cutter needs a charged cobalt battery.",
+      "document_id": "doc_88b0873525de869fbdacfcc912039d73003f48abd4f4240637e7a35cd7992ef2"
+    },
+    {
+      "game_id": "aster_reach",
+      "source": "fixture://aster_reach/cobalt_battery",
+      "text": "Cobalt batteries power salvage cutters and survey scanners. Recharge them at a solar rack; a depleted cutter cannot release a cargo crate's magnetic clamp.",
+      "document_id": "doc_72767f73f6b4316af899bea15c5f67f72fb0da8e787c069ae4384a2fa376c61b"
+    },
+    {
+      "game_id": "aster_reach",
+      "source": "fixture://aster_reach/oxygen_garden",
+      "text": "Grow ribbon algae in a sealed hydroponic tank to replenish a habitat's breathable air. The tank needs water and blue light. Decorative plastic plants do not generate oxygen.",
+      "document_id": "doc_2043ac26a1a9d13ea66a271fa53e8afb937f474a1b2191022f0ebc7b9e87a46c"
+    },
+    {
+      "game_id": "aster_reach",
+      "source": "fixture://aster_reach/air_leak",
+      "text": "When habitat oxygen keeps falling despite a working algae tank, inspect door seals for leaks. Patch torn seals with resin tape before adding more oxygen producers.",
+      "document_id": "doc_b38b4346e0428f73d066b8f72ea5f7a5777657cfc160627e59f2a3b7082e0652"
+    },
+    {
+      "game_id": "aster_reach",
+      "source": "fixture://aster_reach/vrax_map",
+      "text": "Cartographer Vraxil hides the Veil Anchorage chart in the red navigation locker. The locker opens with the brass compass token found in the observation dome.",
+      "document_id": "doc_6c101f6d55e432d3c74465139582232cf051b2b3488602cfe57f7b7eb11adf8d"
+    },
+    {
+      "game_id": "aster_reach",
+      "source": "fixture://aster_reach/vrax_token",
+      "text": "The observation dome contains a brass compass token under its telescope. Carry it to the red navigation locker to recover Vraxil's chart for Veil Anchorage.",
+      "document_id": "doc_f2b989fb21ca34fd2b2b61308d2afc1e7c62cc1fc6c1d02ab315025fa7936cc2"
+    },
+    {
+      "game_id": "aster_reach",
+      "source": "fixture://aster_reach/shield_arc",
+      "text": "The storm sentinel exposes its rear power node after a lightning volley. Circle behind its shield during the reload and strike the glowing node; frontal weapons bounce off.",
+      "document_id": "doc_f71b54ef42071adc720e501c7277bae28b68c2c5cd697c3344ac8d1d75069844"
+    },
+    {
+      "game_id": "aster_reach",
+      "source": "fixture://aster_reach/shield_repair",
+      "text": "A ship shield recharges outside combat if the capacitor is intact. This repair procedure does not disable the storm sentinel's shield or reveal the sentinel's rear weak point.",
+      "document_id": "doc_6d7a0b4b5a274049dbecff7281a57a2f360ab3806c1cb82153128b27ff4f8af5"
+    },
+    {
+      "game_id": "aster_reach",
+      "source": "fixture://aster_reach/water_filter",
+      "text": "A ceramic filter removes grit from collected ice melt, making drinking water safe. It does not supply oxygen or reduce radiation, and must be replaced when its indicator turns brown.",
+      "document_id": "doc_3e7845f7ef69b4337fe54eff4111ef6e7de1f4c438aad7c45f84c913c89c8c78"
+    },
+    {
+      "game_id": "aster_reach",
+      "source": "fixture://aster_reach/trade_permit",
+      "text": "A cobalt trade permit lets merchants sell batteries at the orbital exchange. The permit does not open magnetic cargo locks; those require a charged salvage cutter.",
+      "document_id": "doc_efb7f6f8f96d0ae194b1e966da39cfa650bb18063e882e8a4b427f4d72fbf29e"
+    },
+    {
+      "game_id": "bramble_isles",
+      "source": "fixture://bramble_isles/qelune_seed",
+      "text": "Qelune pearl seeds germinate only in saltwater beds at night. Freshwater pots leave them dormant. Collect the seeds from purple shells after the tide recedes.",
+      "document_id": "doc_879ea41df65e84dbaafde3668b8f36e21e5ef614dda9cf3b494e7c6963a6bcd4"
+    },
+    {
+      "game_id": "bramble_isles",
+      "source": "fixture://bramble_isles/tidal_bed",
+      "text": "Build a tidal planting bed from driftwood and fill it with seawater. At moonrise it can germinate Qelune pearl seeds; ordinary carrot seeds rot in the saline bed.",
+      "document_id": "doc_44437f11d91108f5cddaee6ddfbba31d508b5c1a324574e60fec4efa2681f0c3"
+    },
+    {
+      "game_id": "bramble_isles",
+      "source": "fixture://bramble_isles/drying_crop",
+      "text": "Wilted orchard saplings recover when watered at dawn. Mulch slows moisture loss during hot days. Yellow mature leaves in autumn are seasonal and do not mean the tree is dying.",
+      "document_id": "doc_0ed651bad9d8085100cc7af88c7973cd68920911e83fbb4ca30d2c4ee69c57c0"
+    },
+    {
+      "game_id": "bramble_isles",
+      "source": "fixture://bramble_isles/orchard_mulch",
+      "text": "Spread shredded bark around sapling roots to retain soil moisture. Leave the trunk uncovered to prevent rot. Mulch helps thirsty trees but cannot cure salt poisoning.",
+      "document_id": "doc_3ef91b0bb931cac2475f7ed3a669e99728f2dad6463100a7fd965daff2081a28"
+    },
+    {
+      "game_id": "bramble_isles",
+      "source": "fixture://bramble_isles/beehive",
+      "text": "A fruit tree sets extra fruit if a hive stands within six tiles and flowers bloom nearby. A hive with no flowers produces no pollination bonus. Bees sleep during rain.",
+      "document_id": "doc_63e6e88e1a78d4dac4c1074a8c84a7ae01ab48457fefd45589b279bdd4392c6d"
+    },
+    {
+      "game_id": "bramble_isles",
+      "source": "fixture://bramble_isles/flower_patch",
+      "text": "Plant clover near the orchard hive to keep bees active in clear weather. Pollination increases fruit yield; it does not change the time a seed takes to germinate.",
+      "document_id": "doc_dc9ff91ae2c3c1b0fc06d244e2df67696fd5166153dc65bc89dab99e51419267"
+    },
+    {
+      "game_id": "bramble_isles",
+      "source": "fixture://bramble_isles/ferry_pass",
+      "text": "The eastern ferry accepts the amber shell pass. Earn it by repairing the fisher's pier with twelve planks. Gold coins cannot replace the pass at this dock.",
+      "document_id": "doc_5de6a2dbd434498b54b68f1634f0d2c0f161c90f121dbf92d51898028105d172"
+    },
+    {
+      "game_id": "bramble_isles",
+      "source": "fixture://bramble_isles/pier_repair",
+      "text": "Deliver twelve wooden planks to the broken fisher's pier. Its caretaker rewards the amber shell pass, which unlocks the eastern ferry to Mist Orchard.",
+      "document_id": "doc_0260ecd92e3e9865a05226c44227d2e57f675eca726230d5ac8720e7025784fb"
+    },
+    {
+      "game_id": "bramble_isles",
+      "source": "fixture://bramble_isles/frost_cellar",
+      "text": "Store harvested berries in the frost cellar to prevent spoilage for a week. An ordinary wooden chest does not preserve food. Ice blocks must remain in the cellar's cooling slot.",
+      "document_id": "doc_ae50bd67e47cf3c8418d2e54507dedd08fbc337c0b7d07cfec46e9db93edba86"
+    },
+    {
+      "game_id": "bramble_isles",
+      "source": "fixture://bramble_isles/ice_delivery",
+      "text": "Cut ice from the northern pond and put a block in the frost cellar's cooling slot. The cellar stops preserving berries when the last block melts.",
+      "document_id": "doc_16c74ebc1643530cad36ccd9ad4deca8a5787ae7a6656a429c79315311aaa714"
+    },
+    {
+      "game_id": "bramble_isles",
+      "source": "fixture://bramble_isles/marnix_flute",
+      "text": "Marnix the reed keeper lost the silver reed flute inside the hollow willow. A tune played on that flute calms the marsh ox so it can be led away from the footbridge.",
+      "document_id": "doc_c151e8de46bbe29e3d57405da09e5f4ff00f6520ad8f1688f43b755c56623873"
+    },
+    {
+      "game_id": "bramble_isles",
+      "source": "fixture://bramble_isles/marsh_ox",
+      "text": "The ox blocking the footbridge responds to a silver reed flute, not food. Find the instrument in the hollow willow and play a slow tune before trying to lead the animal.",
+      "document_id": "doc_8c0e64bfa62165c57d82016462beb78846415ecb11e76d30b115f8b0049b48fe"
+    },
+    {
+      "game_id": "bramble_isles",
+      "source": "fixture://bramble_isles/storm_roof",
+      "text": "During a gale, reinforce a cottage roof with rope ties before sleeping. Stone paint is cosmetic and offers no wind protection. Loose roofs can destroy the indoor seed shelf.",
+      "document_id": "doc_8aa70e282dbaafd78d7939b2066396ff7cf4a2535087ad88a6e90346f42b356c"
+    },
+    {
+      "game_id": "bramble_isles",
+      "source": "fixture://bramble_isles/storm_kite",
+      "text": "A storm kite catches wind energy for the mill. It does not reinforce a cottage roof; rope ties are required for that repair. Lower the kite if lightning starts.",
+      "document_id": "doc_341d593fe7f7f2e71e07c47cf7d06991090cb415c639c5bb5987af4af0f021d3"
+    },
+    {
+      "game_id": "bramble_isles",
+      "source": "fixture://bramble_isles/freshwater_seed",
+      "text": "Carrot and bean seeds need freshwater soil and daylight. Do not put them in a tidal saltwater bed. Their cultivation rules differ from Qelune pearl seeds.",
+      "document_id": "doc_539ca41a77345e88d69f0accecaf54faf4385a7fddab1c39eb739400ee118e4f"
+    },
+    {
+      "game_id": "bramble_isles",
+      "source": "fixture://bramble_isles/market_storage",
+      "text": "A market chest reserves produce for automatic sale the next morning. It cannot preserve berries against spoilage; use an ice-cooled frost cellar for longer storage.",
+      "document_id": "doc_b1384b786c38cc70867b9179abdd797d0b2a814c1d3c21a821f45e544b003f3d"
+    },
+    {
+      "game_id": "hollow_crown",
+      "source": "fixture://hollow_crown/zyrglass_seal",
+      "text": "The Zyrglass seal opens the archivist's vault only after all three braziers burn violet. Red flames indicate ordinary oil and do not count. Feed a pinch of dusk salt into each brazier.",
+      "document_id": "doc_b107443b5d1e1b90118af5fd03dc94c249375bab446869daff4a53a973a3bff6"
+    },
+    {
+      "game_id": "hollow_crown",
+      "source": "fixture://hollow_crown/dusk_salt",
+      "text": "Dusk salt changes an oil brazier's flame from red to violet. Three violet braziers release the Zyrglass vault seal. The salt is found in the crypt apothecary's cracked jar.",
+      "document_id": "doc_b136281c66944357bb6c85194305f19c88ef757a999866a49f6bb59b347249e5"
+    },
+    {
+      "game_id": "hollow_crown",
+      "source": "fixture://hollow_crown/ghost_blade",
+      "text": "Ordinary steel passes through crypt ghosts. Coat a weapon in moon resin to make it strike spectral enemies for one minute. Fire oil burns living targets but cannot harm ghosts.",
+      "document_id": "doc_01c3bd031d28e2da89b61d0611d908cb83bce98b6407989543b9eeb67a612bb5"
+    },
+    {
+      "game_id": "hollow_crown",
+      "source": "fixture://hollow_crown/moon_resin",
+      "text": "Moon resin harvested from pale roots grants weapons brief spectral contact. Reapply after sixty seconds. It does not protect the bearer from a ghost's fear aura.",
+      "document_id": "doc_ef2d5a5009d96e0c816ed9f33206e03b51ee2c219b6981865cde6d9406e5d906"
+    },
+    {
+      "game_id": "hollow_crown",
+      "source": "fixture://hollow_crown/bellwarden",
+      "text": "The Bellwarden is vulnerable after the third toll when its hammer sticks in the floor. Dodge the first two swings, wait for the stuck hammer, and attack its exposed wrist.",
+      "document_id": "doc_5db6a55b3aa2ca94c1bcd90a6344584fb0b70f170e2d144604e71089f592c35e"
+    },
+    {
+      "game_id": "hollow_crown",
+      "source": "fixture://hollow_crown/bell_tower",
+      "text": "The bell tower door opens with a copper pilgrim badge. Opening the door does not stun the Bellwarden; the boss's attack window follows its third hammer toll.",
+      "document_id": "doc_9aeda3aa34666f40679bc73c8e2557a0a2adc38b6b86297a9ed136260db1147d"
+    },
+    {
+      "game_id": "hollow_crown",
+      "source": "fixture://hollow_crown/curse_cleanse",
+      "text": "A curse that drains health at rest is cleansed at the white chapel font with a sun shard. Healing potions recover lost health but leave the curse active.",
+      "document_id": "doc_0c9d62b7792f4cf58d2bfd531b0fca7ac8e6cbe29d3e62c4425a603ca0adbfc5"
+    },
+    {
+      "game_id": "hollow_crown",
+      "source": "fixture://hollow_crown/sun_shard",
+      "text": "Sun shards cleanse resting blood curses at the white chapel font. They are consumed during the ritual. A red shrine restores stamina and cannot perform the cleansing.",
+      "document_id": "doc_8fc700d63bd0b7f4de33f6f7ac2af718918d332a9e53fbe1b3894fb935a0d927"
+    },
+    {
+      "game_id": "hollow_crown",
+      "source": "fixture://hollow_crown/hidden_stair",
+      "text": "Press the raven tile behind the library's western shelf to reveal stairs into the lower archive. The owl tile triggers a dart trap. Read the carving from the doorway to identify the raven.",
+      "document_id": "doc_1762332f38fec1c90c3db5c1b56850f926609cceb235072774a0d7e1ed4bc694"
+    },
+    {
+      "game_id": "hollow_crown",
+      "source": "fixture://hollow_crown/archive_map",
+      "text": "The lower archive entrance is hidden behind the western library shelf. A raven-marked tile moves the shelf; the adjacent owl carving is a trap switch.",
+      "document_id": "doc_52c9050e18e2526e8c4e33c815d9738629e2fd23b3f3be549c429f9eba37d911"
+    },
+    {
+      "game_id": "hollow_crown",
+      "source": "fixture://hollow_crown/velkris_ring",
+      "text": "Velkris's oath ring lies in the flooded cell beneath the old gallows. Wear the ring before speaking to the bone ferryman to cross the black canal without paying souls.",
+      "document_id": "doc_da784317b5b1da335006de8a2ecafccadc514aee8645b037fd7d9a3f0baa360e"
+    },
+    {
+      "game_id": "hollow_crown",
+      "source": "fixture://hollow_crown/bone_ferryman",
+      "text": "The bone ferryman demands souls unless the traveler wears Velkris's oath ring. The ring can be recovered from a flooded cell below the old gallows.",
+      "document_id": "doc_da5e0970d66225e22caba2bf23aa41db30acd92a250e140f2b0a122d5dfe4881"
+    },
+    {
+      "game_id": "hollow_crown",
+      "source": "fixture://hollow_crown/torch_smoke",
+      "text": "A smoke-filled tunnel is crossed by extinguishing the hand torch and following pale fungus. Burning another torch adds smoke. A cloth mask reduces coughing but does not clear the air.",
+      "document_id": "doc_8860382ebeefeab97b6850b7c25c77c8a7f487cb81dfd578f4e5042a8b2d36d6"
+    },
+    {
+      "game_id": "hollow_crown",
+      "source": "fixture://hollow_crown/fungus_brew",
+      "text": "Pale fungus marks a route through the smoke tunnel. Brewing it creates a stamina tonic, which does not cure the blood curse or make ordinary steel hit ghosts.",
+      "document_id": "doc_3a762ac4316c56cbfeae34543539a14bb6c7000dd912c6b3c05f80e4e8adcfbe"
+    },
+    {
+      "game_id": "hollow_crown",
+      "source": "fixture://hollow_crown/red_braziers",
+      "text": "Red braziers around the feast hall illuminate a safe resting place. Unlike the archivist vault braziers, these do not need dusk salt, and their color unlocks no seal.",
+      "document_id": "doc_562397b687959612f96e2ccd71f3adaa3a18a4dcb1118c19f88081ba23480339"
+    },
+    {
+      "game_id": "hollow_crown",
+      "source": "fixture://hollow_crown/copper_badge",
+      "text": "A copper pilgrim badge unlocks the bell tower entrance. It does not substitute for Velkris's oath ring when bargaining with the bone ferryman.",
+      "document_id": "doc_68870da46ab6358ef7905e5daa6b101b1a02b9386aa11232b390d5facd36da17"
+    },
+    {
+      "game_id": "pelagic_city",
+      "source": "fixture://pelagic_city/nacre_valve",
+      "text": "The Nacre-K7 pressure valve must be turned clockwise twice before the habitat lock opens. Reversing it vents the outer pipe. Verify equal pressure on both gauges before entering.",
+      "document_id": "doc_fea416376c3c5f12c54d68dd6de09c7faae8a4b43f23ddec364d323abbc6350f"
+    },
+    {
+      "game_id": "pelagic_city",
+      "source": "fixture://pelagic_city/lock_pressure",
+      "text": "A habitat airlock stays sealed while inner and outer gauges disagree. Equalize pressure using two clockwise turns of the Nacre-K7 valve, then pull the green door lever.",
+      "document_id": "doc_1d6aa6544539549fdf62caf41f11d3375f94ea7bad1cf48bfd0dbf51a29fb0bf"
+    },
+    {
+      "game_id": "pelagic_city",
+      "source": "fixture://pelagic_city/sonar_quiet",
+      "text": "Hungry leviathans hunt by sound. Disable active sonar and coast with the propeller stopped when one approaches. Bright lamps attract small fish but are not the leviathan's main cue.",
+      "document_id": "doc_4eb13b191740dc2614ff9ca23cb5a47bf4184ea1f64dac893385463ceacf9f04"
+    },
+    {
+      "game_id": "pelagic_city",
+      "source": "fixture://pelagic_city/sonar_decoy",
+      "text": "An acoustic decoy sends a leviathan away from a diver for thirty seconds. Throw it toward an empty tunnel, then silence sonar and propellers to avoid creating a second target.",
+      "document_id": "doc_9a81441b6fc1d5b31fbd4f1e23de4a48f596117be91e7e51fac90b73e083354c"
+    },
+    {
+      "game_id": "pelagic_city",
+      "source": "fixture://pelagic_city/coral_bleach",
+      "text": "A bleached coral nursery needs cooler circulating water. Repair the intake fan and remove the heater from the nursery circuit. Adding more artificial light worsens heat stress.",
+      "document_id": "doc_3fe3a1ad9e72056db4f57e91de8e23cfa59838501fdecd74aab85d56a2b44048"
+    },
+    {
+      "game_id": "pelagic_city",
+      "source": "fixture://pelagic_city/intake_fan",
+      "text": "A jammed intake fan stops cold water from circulating through the coral nursery. Remove kelp from the rotor before restarting it; the fan cannot operate with the heater's bypass open.",
+      "document_id": "doc_ea4d0608c36f500c111df5e1ef3792a10ae542f29b9a896ea5f66113b5ae3ffa"
+    },
+    {
+      "game_id": "pelagic_city",
+      "source": "fixture://pelagic_city/battery_dock",
+      "text": "A diving scooter recharges at a powered induction dock. Align the yellow coil with the dock ring. Swapping oxygen tanks does not restore the scooter battery.",
+      "document_id": "doc_7153445f0e6afc2febd4e173df3088d870c6d5c7853cf41f73f8757d3a86d418"
+    },
+    {
+      "game_id": "pelagic_city",
+      "source": "fixture://pelagic_city/grid_fuse",
+      "text": "An induction dock with no power usually has a blown ceramic fuse in its supply box. Replace the fuse and align the scooter's yellow coil before expecting a charge.",
+      "document_id": "doc_3cea3eea52b6a821435d6d19c93221b8ce242c7b7376720a7b2067a513698936"
+    },
+    {
+      "game_id": "pelagic_city",
+      "source": "fixture://pelagic_city/kelp_bandage",
+      "text": "A kelp dressing stops bleeding but does not treat decompression sickness. Bind the wound before swimming; movement accelerates blood loss until the dressing is applied.",
+      "document_id": "doc_cade64d8c47550db782ad668302763836b425b0bf2c7fb0e73c4df60b7d4cc9b"
+    },
+    {
+      "game_id": "pelagic_city",
+      "source": "fixture://pelagic_city/pressure_treatment",
+      "text": "For decompression sickness, rest in the recompression chamber and increase pressure gradually. A kelp bandage treats bleeding only. Rapid ascent worsens the condition.",
+      "document_id": "doc_8325acd74a3c8415b9ddb8dd4f862a45020fe8306b9c84eae21707bb8a1e4099"
+    },
+    {
+      "game_id": "pelagic_city",
+      "source": "fixture://pelagic_city/orzun_lens",
+      "text": "Orzun's prism lens is locked in the silt observatory cabinet. The cabinet code is the four digits printed on the brass bathymeter. The lens reveals invisible ink on tide charts.",
+      "document_id": "doc_35b98a81e37e235eb308181b0b072b49f515299d07a0d8028d20ba952b0720bd"
+    },
+    {
+      "game_id": "pelagic_city",
+      "source": "fixture://pelagic_city/bathymeter_code",
+      "text": "A brass bathymeter sits beside the observatory telescope. Read its four etched digits to unlock the cabinet containing Orzun's prism lens.",
+      "document_id": "doc_ade3c994fe66c31eb4e4668816f28c8103946f67d094e3582a1d0b6efc6581c2"
+    },
+    {
+      "game_id": "pelagic_city",
+      "source": "fixture://pelagic_city/flood_barrier",
+      "text": "Seal a breached tunnel by closing the two side sluices before lowering the central flood barrier. Lowering the central barrier first traps the handle mechanism underwater.",
+      "document_id": "doc_2c865c08e0947cce903b8cd9614da58e27006152a9879cd4e38e207230145aa1"
+    },
+    {
+      "game_id": "pelagic_city",
+      "source": "fixture://pelagic_city/sluice_gate",
+      "text": "The left and right sluice handles stop side currents near a tunnel breach. Once both are shut, the central flood barrier can safely descend without submerging its control.",
+      "document_id": "doc_cfbe57ef1f8084ab514b63f172bd060462ee3e29bddfafb84f64282f67e54971"
+    },
+    {
+      "game_id": "pelagic_city",
+      "source": "fixture://pelagic_city/oxygen_dock",
+      "text": "The oxygen dock fills diving tanks with breathable gas. It cannot charge scooters, which require the induction dock. Yellow coils are electrical contacts, not air hoses.",
+      "document_id": "doc_a11f21f43cd7601af73e00ddf185b0efdfe95433e648635158880d9e60acd6cf"
+    },
+    {
+      "game_id": "pelagic_city",
+      "source": "fixture://pelagic_city/tide_chart",
+      "text": "A plain tide chart records current timing. Hidden annotations appear only through Orzun's prism lens; changing the habitat pressure valve does not reveal the ink.",
+      "document_id": "doc_cafaee3db92978e5ccd64bd77d941ba8f7c7e61f61d6f66bbd28d4de97c130c7"
+    }
+  ],
+  "queries": [
+    {
+      "id": "aster_reach_1",
+      "game_id": "aster_reach",
+      "query": "Xyrn-9 phase reservoir jump requirement",
+      "kind": "exact_name",
+      "qrels": {
+        "doc_8f0a58e3ca2aa2ee14ff29abfb879bb9dfcd991f9be8677ee02b3bc7f353fc6e": 3,
+        "doc_815f77a027d04ed0f4ee5f0cde879c2ec5f076d36069cbe341deb1b96cf3e048": 2
+      }
+    },
+    {
+      "id": "aster_reach_2",
+      "game_id": "aster_reach",
+      "query": "How can I slip past the flying guards without fighting?",
+      "kind": "semantic",
+      "qrels": {
+        "doc_f81fcd028fad9590e5b7fd4bc67ecc8e1e6b3086c081c1e3177761b84ad7a4ad": 3,
+        "doc_4abf4300b128a85e550ac85f770d246ebed959bfef26628d3e8f9b3239bfca8f": 1
+      }
+    },
+    {
+      "id": "aster_reach_3",
+      "game_id": "aster_reach",
+      "query": "I am burning in the ash belt. What equipment stops it?",
+      "kind": "scope_negative",
+      "qrels": {
+        "doc_1bf003e18e19a2d4d4f942068af77eaab42b45d97047622d4b185dc5f1d62ccd": 3,
+        "doc_405759abea5efdcc06272233c9e884946e24123097354064ffc644def76c0490": 1
+      }
+    },
+    {
+      "id": "aster_reach_4",
+      "game_id": "aster_reach",
+      "query": "Open an intact locked salvage crate without ruining its loot",
+      "kind": "semantic",
+      "qrels": {
+        "doc_88b0873525de869fbdacfcc912039d73003f48abd4f4240637e7a35cd7992ef2": 3,
+        "doc_72767f73f6b4316af899bea15c5f67f72fb0da8e787c069ae4384a2fa376c61b": 2
+      }
+    },
+    {
+      "id": "aster_reach_5",
+      "game_id": "aster_reach",
+      "query": "My base air supply keeps dropping with plants running",
+      "kind": "diagnostic",
+      "qrels": {
+        "doc_b38b4346e0428f73d066b8f72ea5f7a5777657cfc160627e59f2a3b7082e0652": 3,
+        "doc_2043ac26a1a9d13ea66a271fa53e8afb937f474a1b2191022f0ebc7b9e87a46c": 1
+      }
+    },
+    {
+      "id": "aster_reach_6",
+      "game_id": "aster_reach",
+      "query": "Where is Vraxil's Veil Anchorage chart and its key?",
+      "kind": "exact_name",
+      "qrels": {
+        "doc_6c101f6d55e432d3c74465139582232cf051b2b3488602cfe57f7b7eb11adf8d": 3,
+        "doc_f2b989fb21ca34fd2b2b61308d2afc1e7c62cc1fc6c1d02ab315025fa7936cc2": 1
+      }
+    },
+    {
+      "id": "aster_reach_7",
+      "game_id": "aster_reach",
+      "query": "How do I hurt the storm sentinel through its shield?",
+      "kind": "scope_negative",
+      "qrels": {
+        "doc_f71b54ef42071adc720e501c7277bae28b68c2c5cd697c3344ac8d1d75069844": 3,
+        "doc_6d7a0b4b5a274049dbecff7281a57a2f360ab3806c1cb82153128b27ff4f8af5": 2
+      }
+    },
+    {
+      "id": "aster_reach_8",
+      "game_id": "aster_reach",
+      "query": "What charges the battery used by the salvage cutter?",
+      "kind": "lexical",
+      "qrels": {
+        "doc_72767f73f6b4316af899bea15c5f67f72fb0da8e787c069ae4384a2fa376c61b": 3,
+        "doc_88b0873525de869fbdacfcc912039d73003f48abd4f4240637e7a35cd7992ef2": 1
+      }
+    },
+    {
+      "id": "bramble_isles_1",
+      "game_id": "bramble_isles",
+      "query": "How do I germinate Qelune pearl seeds?",
+      "kind": "exact_name",
+      "qrels": {
+        "doc_879ea41df65e84dbaafde3668b8f36e21e5ef614dda9cf3b494e7c6963a6bcd4": 3,
+        "doc_44437f11d91108f5cddaee6ddfbba31d508b5c1a324574e60fec4efa2681f0c3": 2
+      }
+    },
+    {
+      "id": "bramble_isles_2",
+      "game_id": "bramble_isles",
+      "query": "My young fruit trees are drooping in hot weather",
+      "kind": "semantic",
+      "qrels": {
+        "doc_0ed651bad9d8085100cc7af88c7973cd68920911e83fbb4ca30d2c4ee69c57c0": 3,
+        "doc_3ef91b0bb931cac2475f7ed3a669e99728f2dad6463100a7fd965daff2081a28": 1
+      }
+    },
+    {
+      "id": "bramble_isles_3",
+      "game_id": "bramble_isles",
+      "query": "Increase orchard fruit through insects and nearby flowers",
+      "kind": "semantic",
+      "qrels": {
+        "doc_63e6e88e1a78d4dac4c1074a8c84a7ae01ab48457fefd45589b279bdd4392c6d": 3,
+        "doc_dc9ff91ae2c3c1b0fc06d244e2df67696fd5166153dc65bc89dab99e51419267": 1
+      }
+    },
+    {
+      "id": "bramble_isles_4",
+      "game_id": "bramble_isles",
+      "query": "Unlock the eastern ferry when coins are refused",
+      "kind": "lexical",
+      "qrels": {
+        "doc_5de6a2dbd434498b54b68f1634f0d2c0f161c90f121dbf92d51898028105d172": 3,
+        "doc_0260ecd92e3e9865a05226c44227d2e57f675eca726230d5ac8720e7025784fb": 2
+      }
+    },
+    {
+      "id": "bramble_isles_5",
+      "game_id": "bramble_isles",
+      "query": "Keep picked berries edible for the week",
+      "kind": "semantic",
+      "qrels": {
+        "doc_ae50bd67e47cf3c8418d2e54507dedd08fbc337c0b7d07cfec46e9db93edba86": 3,
+        "doc_16c74ebc1643530cad36ccd9ad4deca8a5787ae7a6656a429c79315311aaa714": 1
+      }
+    },
+    {
+      "id": "bramble_isles_6",
+      "game_id": "bramble_isles",
+      "query": "Where is Marnix's silver reed flute to move the bridge ox?",
+      "kind": "exact_name",
+      "qrels": {
+        "doc_c151e8de46bbe29e3d57405da09e5f4ff00f6520ad8f1688f43b755c56623873": 3,
+        "doc_8c0e64bfa62165c57d82016462beb78846415ecb11e76d30b115f8b0049b48fe": 1
+      }
+    },
+    {
+      "id": "bramble_isles_7",
+      "game_id": "bramble_isles",
+      "query": "Protect the cottage roof from gale damage",
+      "kind": "scope_negative",
+      "qrels": {
+        "doc_8aa70e282dbaafd78d7939b2066396ff7cf4a2535087ad88a6e90346f42b356c": 3,
+        "doc_341d593fe7f7f2e71e07c47cf7d06991090cb415c639c5bb5987af4af0f021d3": 2
+      }
+    },
+    {
+      "id": "bramble_isles_8",
+      "game_id": "bramble_isles",
+      "query": "Can carrots grow in the same salty bed as Qelune seeds?",
+      "kind": "scope_negative",
+      "qrels": {
+        "doc_539ca41a77345e88d69f0accecaf54faf4385a7fddab1c39eb739400ee118e4f": 3,
+        "doc_879ea41df65e84dbaafde3668b8f36e21e5ef614dda9cf3b494e7c6963a6bcd4": 1
+      }
+    },
+    {
+      "id": "hollow_crown_1",
+      "game_id": "hollow_crown",
+      "query": "Zyrglass seal three violet braziers dusk salt",
+      "kind": "exact_name",
+      "qrels": {
+        "doc_b107443b5d1e1b90118af5fd03dc94c249375bab446869daff4a53a973a3bff6": 3,
+        "doc_b136281c66944357bb6c85194305f19c88ef757a999866a49f6bb59b347249e5": 2
+      }
+    },
+    {
+      "id": "hollow_crown_2",
+      "game_id": "hollow_crown",
+      "query": "My sword goes through dead spirits without hurting them",
+      "kind": "semantic",
+      "qrels": {
+        "doc_01c3bd031d28e2da89b61d0611d908cb83bce98b6407989543b9eeb67a612bb5": 3,
+        "doc_ef2d5a5009d96e0c816ed9f33206e03b51ee2c219b6981865cde6d9406e5d906": 1
+      }
+    },
+    {
+      "id": "hollow_crown_3",
+      "game_id": "hollow_crown",
+      "query": "When should I strike the Bellwarden between hammer swings?",
+      "kind": "scope_negative",
+      "qrels": {
+        "doc_5db6a55b3aa2ca94c1bcd90a6344584fb0b70f170e2d144604e71089f592c35e": 3,
+        "doc_9aeda3aa34666f40679bc73c8e2557a0a2adc38b6b86297a9ed136260db1147d": 1
+      }
+    },
+    {
+      "id": "hollow_crown_4",
+      "game_id": "hollow_crown",
+      "query": "Stop the affliction draining my life while I rest",
+      "kind": "semantic",
+      "qrels": {
+        "doc_0c9d62b7792f4cf58d2bfd531b0fca7ac8e6cbe29d3e62c4425a603ca0adbfc5": 3,
+        "doc_8fc700d63bd0b7f4de33f6f7ac2af718918d332a9e53fbe1b3894fb935a0d927": 2
+      }
+    },
+    {
+      "id": "hollow_crown_5",
+      "game_id": "hollow_crown",
+      "query": "Reveal the lower archive stairs without triggering darts",
+      "kind": "lexical",
+      "qrels": {
+        "doc_1762332f38fec1c90c3db5c1b56850f926609cceb235072774a0d7e1ed4bc694": 3,
+        "doc_52c9050e18e2526e8c4e33c815d9738629e2fd23b3f3be549c429f9eba37d911": 1
+      }
+    },
+    {
+      "id": "hollow_crown_6",
+      "game_id": "hollow_crown",
+      "query": "Find Velkris's oath ring and avoid paying the bone ferryman",
+      "kind": "exact_name",
+      "qrels": {
+        "doc_da784317b5b1da335006de8a2ecafccadc514aee8645b037fd7d9a3f0baa360e": 3,
+        "doc_da5e0970d66225e22caba2bf23aa41db30acd92a250e140f2b0a122d5dfe4881": 1
+      }
+    },
+    {
+      "id": "hollow_crown_7",
+      "game_id": "hollow_crown",
+      "query": "How can I get through the smoky passage without choking?",
+      "kind": "semantic",
+      "qrels": {
+        "doc_8860382ebeefeab97b6850b7c25c77c8a7f487cb81dfd578f4e5042a8b2d36d6": 3,
+        "doc_3a762ac4316c56cbfeae34543539a14bb6c7000dd912c6b3c05f80e4e8adcfbe": 2
+      }
+    },
+    {
+      "id": "hollow_crown_8",
+      "game_id": "hollow_crown",
+      "query": "Where do I find the ingredient that turns vault flames violet?",
+      "kind": "lexical",
+      "qrels": {
+        "doc_b136281c66944357bb6c85194305f19c88ef757a999866a49f6bb59b347249e5": 3,
+        "doc_b107443b5d1e1b90118af5fd03dc94c249375bab446869daff4a53a973a3bff6": 1
+      }
+    },
+    {
+      "id": "pelagic_city_1",
+      "game_id": "pelagic_city",
+      "query": "How many turns for the Nacre-K7 habitat pressure valve?",
+      "kind": "exact_name",
+      "qrels": {
+        "doc_fea416376c3c5f12c54d68dd6de09c7faae8a4b43f23ddec364d323abbc6350f": 3,
+        "doc_1d6aa6544539549fdf62caf41f11d3375f94ea7bad1cf48bfd0dbf51a29fb0bf": 2
+      }
+    },
+    {
+      "id": "pelagic_city_2",
+      "game_id": "pelagic_city",
+      "query": "Avoid the huge predator that follows my vehicle's noise",
+      "kind": "semantic",
+      "qrels": {
+        "doc_4eb13b191740dc2614ff9ca23cb5a47bf4184ea1f64dac893385463ceacf9f04": 3,
+        "doc_9a81441b6fc1d5b31fbd4f1e23de4a48f596117be91e7e51fac90b73e083354c": 1
+      }
+    },
+    {
+      "id": "pelagic_city_3",
+      "game_id": "pelagic_city",
+      "query": "Save pale coral dying in an overheated nursery",
+      "kind": "semantic",
+      "qrels": {
+        "doc_3fe3a1ad9e72056db4f57e91de8e23cfa59838501fdecd74aab85d56a2b44048": 3,
+        "doc_ea4d0608c36f500c111df5e1ef3792a10ae542f29b9a896ea5f66113b5ae3ffa": 1
+      }
+    },
+    {
+      "id": "pelagic_city_4",
+      "game_id": "pelagic_city",
+      "query": "My scooter will not recharge at the dock",
+      "kind": "diagnostic",
+      "qrels": {
+        "doc_7153445f0e6afc2febd4e173df3088d870c6d5c7853cf41f73f8757d3a86d418": 3,
+        "doc_3cea3eea52b6a821435d6d19c93221b8ce242c7b7376720a7b2067a513698936": 2
+      }
+    },
+    {
+      "id": "pelagic_city_5",
+      "game_id": "pelagic_city",
+      "query": "Can a kelp dressing cure the bends after a fast ascent?",
+      "kind": "scope_negative",
+      "qrels": {
+        "doc_8325acd74a3c8415b9ddb8dd4f862a45020fe8306b9c84eae21707bb8a1e4099": 3,
+        "doc_cade64d8c47550db782ad668302763836b425b0bf2c7fb0e73c4df60b7d4cc9b": 1
+      }
+    },
+    {
+      "id": "pelagic_city_6",
+      "game_id": "pelagic_city",
+      "query": "Where is Orzun's prism lens and the cabinet combination?",
+      "kind": "exact_name",
+      "qrels": {
+        "doc_35b98a81e37e235eb308181b0b072b49f515299d07a0d8028d20ba952b0720bd": 3,
+        "doc_ade3c994fe66c31eb4e4668816f28c8103946f67d094e3582a1d0b6efc6581c2": 1
+      }
+    },
+    {
+      "id": "pelagic_city_7",
+      "game_id": "pelagic_city",
+      "query": "In what order do I seal a tunnel breach?",
+      "kind": "lexical",
+      "qrels": {
+        "doc_2c865c08e0947cce903b8cd9614da58e27006152a9879cd4e38e207230145aa1": 3,
+        "doc_cfbe57ef1f8084ab514b63f172bd060462ee3e29bddfafb84f64282f67e54971": 2
+      }
+    },
+    {
+      "id": "pelagic_city_8",
+      "game_id": "pelagic_city",
+      "query": "Reveal invisible writing on a tide chart",
+      "kind": "semantic",
+      "qrels": {
+        "doc_35b98a81e37e235eb308181b0b072b49f515299d07a0d8028d20ba952b0720bd": 3,
+        "doc_cafaee3db92978e5ccd64bd77d941ba8f7c7e61f61d6f66bbd28d4de97c130c7": 1
+      }
+    }
+  ]
+}

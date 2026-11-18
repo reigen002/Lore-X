@@ -1,25 +1,156 @@
-# Lore-X :Gaming Assistant - Embeddable Game Sidebar
+# Lore-X — Gaming Assistant and Hybrid Retrieval
 
-**An intelligent, embeddable game sidebar powered by RAG, Web Search, and Smart LLM Fallback.**
+**An embeddable game sidebar powered by retrieval, web search, and source-backed evidence assessment.**
 
-The **RPG Gaming Assistant** is a full-stack application with a resizable, toggleable sidebar UI that works in-game. It answers game-related questions using a hybrid approach: cached knowledge (ChromaDB), web search (Serper API + DuckDuckGo), and AI synthesis (Groq), with intelligent fallback when API rate limits are reached.
+The **RPG Gaming Assistant** is a full-stack application with a resizable, toggleable sidebar UI for a browser or game overlay. It answers game-related questions using cached knowledge (ChromaDB), web search (Serper API + DuckDuckGo), and bounded evidence assessment (Groq). The backend returns validated source quotations and citations, with uncertainty when evidence or provider access is insufficient.
 
-## Key Features
+## Verifiable retrieval and document lifecycle
+
+The managed pipeline separates ingestion, retrieval, fusion, ranking and answer
+verification. Its SQLite document registry is separate from conversation history.
+It records canonical game/source IDs, content hashes, desired/applied revisions
+and tombstones. Chroma holds rebuildable chunk vectors with matching identities.
+Both BM25 and vector candidates are authorized against active registry records,
+then deduplicated through configurable Reciprocal Rank Fusion. An optional cached
+CPU cross-encoder reranks a bounded candidate pool before evidence assessment.
+
+```mermaid
+flowchart LR
+    S[Source upsert / deletion] --> R[SQLite desired documents and chunks]
+    R --> V[Apply revision to Chroma]
+    V --> A[Mark applied revision]
+    Q[Game question] --> B[BM25 over active registry records]
+    Q --> C[Chroma similarity]
+    C --> F[Filter through active registry]
+    B --> H[RRF and deduplication]
+    F --> H
+    H --> K[Optional bounded CPU reranking]
+    K --> E[Existing source validation and evidence assessment]
+    E --> W[Web fallback if evidence incomplete]
+    W --> S
+```
+
+SQLite and Chroma updates are **not atomic together**. Desired state commits
+first; pending updates and tombstones are excluded from retrieval. A failed
+vector update remains repairable with `reconcile`. Unchanged content is not
+re-embedded; metadata-only changes use metadata updates. Reconciliation checks
+missing/stale vector rows and performs a bounded rotating orphan scan. It can
+also populate a fresh vector store from the durable registry. Run one mutating
+backend process per registry/store pair; cross-process writer leases are not
+implemented. Keep backups of the registry and its `.initialized` marker.
+
+New collections use cosine distance. Existing collections retain their original
+geometry and are never silently replaced during reads. Legacy vectors remain
+explicitly marked `legacy_unmanaged` in diagnostics until imported. Once a game
+has managed registry state, unmanaged rows cannot contribute candidates. Repeated
+legacy import cannot replace managed corrections or resurrect tombstones.
+Implicit raw-file ingestion discovers only unregistered sources; edits to a
+registered source require an explicit upsert/refresh. A leftover raw file cannot
+undo a managed correction or deletion during an ordinary search.
+
+Configuration:
+
+| Variable | Default | Purpose |
+|---|---:|---|
+| `DOCUMENT_REGISTRY_PATH` | `<CHROMA_DB_PATH>.documents.sqlite3` | Shared application/CLI registry; relative overrides resolve from repository root |
+| `RETRIEVAL_MODE` | `hybrid` | `vector` (`dense` alias), `bm25`, or `hybrid` |
+| `RETRIEVAL_VECTOR_LIMIT` | `30` | Managed semantic candidate count |
+| `RETRIEVAL_LEXICAL_LIMIT` | `30` | Managed lexical candidate count |
+| `RETRIEVAL_FUSED_LIMIT` | `40` | Managed fused candidate bound |
+| `RETRIEVAL_RRF_K` | `60` | Positive RRF rank constant |
+| `RETRIEVAL_RERANK` | `1` | Set `0` to disable model loading/inference |
+| `RETRIEVAL_RERANK_LIMIT` | `20` | Maximum assessed candidate pool sent to reranker |
+| `RETRIEVAL_RERANK_TIMEOUT` | `5` | Seconds including local model load and inference |
+
+Reranking uses `cross-encoder/ms-marco-MiniLM-L6-v2`, CPU execution and cached
+local weights. A timeout cannot stop native inference; one process-wide worker
+prevents queued model jobs, and managed retrieval retains its fused order when
+ranking is unavailable. BM25 currently rebuilds statistics over the namespace
+snapshot on each search, an O(N) time/memory tradeoff that avoids an independent
+lexical index becoming stale. These bounds do not establish production scale.
+
+Maintenance commands use local cached embedding weights and make no generation
+calls. `refresh` expects a JSON list of `source`, `text`, and optional scalar
+`metadata` objects. Mutations are bounded (100 documents by default); partial
+failures return a nonzero exit status with safe per-document diagnostics.
+
+```powershell
+# Set an isolated path for experiments; omit it only for intentional normal-store maintenance.
+$env:CHROMA_DB_PATH = '.tmp/example-index'
+$env:DOCUMENT_REGISTRY_PATH = '.tmp/example-index.documents.sqlite3'
+.venv/Scripts/python.exe -m rpgagents.index_cli --game 'Fixture Game' upsert --source guide.txt --file guide.txt
+.venv/Scripts/python.exe -m rpgagents.index_cli --game 'Fixture Game' delete --source guide.txt
+.venv/Scripts/python.exe -m rpgagents.index_cli --game 'Fixture Game' refresh --manifest documents.json --max-documents 100 --delete-missing
+.venv/Scripts/python.exe -m rpgagents.index_cli --game 'Fixture Game' reconcile --max-documents 100
+.venv/Scripts/python.exe -m rpgagents.index_cli --game 'Fixture Game' import-legacy --max-documents 100
+```
+
+For an intentional rebuild, select a **new empty** `--chroma` directory and pass
+the existing `--registry` path to `reconcile`; repeat bounded passes until all
+documents are checked. No production cache was changed during verification.
+
+Offline evaluation uses 64 original fictional fixture documents across four
+namespaces and 32 graded queries. It compares main's L2 vector ranking before its
+0.45 web-routing cutoff, BM25, hybrid and hybrid plus the real cross-encoder. It
+uses isolated stores, cached model weights, fixed seeds/CPU threads, repeated warm
+queries and native process RSS. It makes no Groq, search-provider or download calls.
+
+```powershell
+.venv/Scripts/python.exe -m unittest discover -s backend/rpgagents/tests -p 'test_*.py'
+.venv/Scripts/python.exe backend/rpgagents/tests/evaluate_offline_retrieval.py --validate-only
+.venv/Scripts/python.exe backend/rpgagents/tests/evaluate_offline_retrieval.py --output docs/offline_retrieval_results.json --repeats 3 --threads 2
+```
+
+See the [technical report](docs/HYBRID_RETRIEVAL_REPORT.md) and
+[auditable rankings, metrics and measurements](docs/offline_retrieval_results.json)
+for exact verified results and limitations. Distances and reranker scores are
+ranking signals, not factual accuracy or calibrated confidence. The authored
+fixture and its judgments are not independent evidence of real-game answer quality.
+
+Verified main integration: **221 tests run, one opt-in live test skipped, zero
+failures**, including main's API and SQLite regressions. `uv lock --check --offline`
+also passes. The original develop candidate passed 207 tests in an isolated
+staged-tree export. The complete local workspace also
+passed 247 tests with one skipped; the difference is pre-existing tests left
+outside this commit. The inspected main baseline passed 14 tests.
+
+| Mode | Recall@5 / @10 | MRR@10 | NDCG@10 | Warm p50 / p95 ms | Sampled peak RSS MiB |
+|---|---:|---:|---:|---:|---:|
+| Main vector L2 | 1.0000 / 1.0000 | 1.0000 | 0.9680 | 15.71 / 17.27 | 565.10 |
+| BM25 | 0.9219 / 0.9219 | 0.9271 | 0.8162 | 0.86 / 1.14 | 263.64 |
+| Hybrid | 1.0000 / 1.0000 | 0.9844 | 0.9099 | 17.64 / 19.60 | 567.02 |
+| Hybrid + reranker | 1.0000 / 1.0000 | 1.0000 | 0.9595 | 188.17 / 213.54 | 929.21 |
+
+This is a 64-document/32-query authored fixture on a Ryzen 5 4600H with two CPU
+threads per benchmark mode, not a production load test. Reranking improved hybrid
+ranking here but did not exceed vector-only NDCG and cost substantially more CPU
+latency and memory. Full hardware/model versions and cold costs are in the report.
+
+## ✨ Key Features
 
 *   **🎮 Embeddable Sidebar Widget**: Resizable, toggleable right-side panel with gaming aesthetic - works in any browser or game overlay.
-*   **💬 Persistent Conversations**: Chat history stored per-game with SQLite, survives restarts and sessions.
+*   **💬 Persistent Conversations**: SQLite chat history with game-name metadata and optional game filtering, retained across sessions.
 *   **🧠 Hybrid Intelligence**:
-    *   **Local First**: ChromaDB RAG searches cached game data (instant, free)
+    *   **Local First**: ChromaDB retrieves cached game data with local relevance reranking
     *   **Web Fallback**: Serper API + DuckDuckGo for non-cached queries
     *   **Auto-Caching**: Web results automatically indexed for future queries
-*   **⚡ Smart LLM Switching**:
-    *   **Primary**: Groq qwen/qwen3.6-27b formats retrieved snippets
-    *   **Fallback**: Raw retrieved snippets if formatting fails, including rate limits
-    *   **Failure Contract**: Handled failures can remain HTTP 200 strings; see the contract below
+*   **📖 Evidence Assessment**:
+    *   **Model**: Groq `qwen/qwen3.8-27b` checks requested facts and conditions using structured output
+    *   **Validation**: Each supported fact requires an exact quotation from an identified passage
+    *   **Availability**: Provider errors return uncertainty; unchecked text is not used as a verified answer
 *   **🔍 RAG Pipeline**:
-    *   Semantic search with a 0.45 distance threshold; this does not establish factual accuracy
+    *   Semantic search with Sentence Transformers and cosine distance, followed by
+        game/item/season validation and a local passage reranker
     *   Automatic web indexing on first query
-    *   Self-healing system that caches successful results
+    *   Stable source IDs support replacing cached source chunks without input-order duplicates
+
+Earlier submission and freeze documents describe a previous snapshot. The managed
+retrieval section and linked technical report above document this revision. No
+broad accuracy, scalability, or production-readiness claim is made.
+
+### Limited cache pilot observation
+
+A saved 9 October 2026 Elden Ring Moonveil pilot contains one original request and two paraphrased requests about the same topic. The original used two web-search rounds and indexed 183 chunks; both paraphrases used cached evidence with zero web-search calls and unchanged chunk counts. Each paraphrase started from the original's snapshot. These are two correlated observations, not a general cache-hit rate or accuracy improvement. Human output-review fields were incomplete, and this historical pilot was not rerun for the freeze. The raw report is retained locally at `.tmp/retrieval_validation/20261009T070014Z_393f22/report.json`.
 
 ## 🚀 Quick Start
 
@@ -27,7 +158,7 @@ The **RPG Gaming Assistant** is a full-stack application with a resizable, toggl
 
 | Component | Requirement |
 |-----------|------------|
-| **Python** | 3.10–3.13 |
+| **Python** | 3.10–3.12; the verified environment uses 3.11.14 |
 | **Groq API Key** | [Get here](https://console.groq.com/keys) |
 | **Serper API Key** | [Get here](https://serper.dev/) |
 
@@ -46,18 +177,23 @@ The **RPG Gaming Assistant** is a full-stack application with a resizable, toggl
    source .venv/bin/activate  # Mac/Linux
    ```
 
-3. **Install dependencies**
+3. **Install dependencies from the repository root** (where `pyproject.toml` lives)
    ```bash
-   # Run from the repository root, where pyproject.toml lives
    python -m pip install -e .
    ```
 
+   Alternatively, `uv sync --frozen` creates/synchronizes `.venv` from the root `uv.lock`. The offline tests below use the existing repository `.venv`; a clean dependency installation was not executed during the freeze.
+
 4. **Configure API keys** (create `.env` in project root)
    ```env
-    GROQ_API_KEY=your_key_here
+   GROQ_API_KEY=your_key_here
    SERPER_API_KEY=your_key_here
    CHROMA_DB_PATH=./chroma_db
    ```
+
+   API, CLI, and MCP share `<repository root>/chroma_db` by default. Relative
+   `CHROMA_DB_PATH` overrides resolve from the repository root, regardless of
+   the launch directory; absolute paths are also supported.
 
 ## 🎮 Running the Application
 
@@ -79,15 +215,27 @@ python -m http.server 3000
 1. Open browser to `http://localhost:3000`
 2. Enter game name (e.g., "Valorant", "Elden Ring")
 3. Type your question
-4. Read the formatted answer, raw snippets, or failure text returned by the backend
+4. Read the returned answer or verification message
 
-## Backend request and failure contract
+### Offline checks and MCP
 
-Required game names, questions and messages are trimmed and must be nonblank. Invalid required text returns HTTP 422 before search, provider calls or writes. Existing string response fields are preserved: HTTP 200 can carry a formatted answer, raw snippets, no-information text or a handled safe search-failure message. Unexpected API errors return HTTP 500 with generic detail while server logs retain diagnostic tracebacks.
+From the repository root on Windows:
 
-Chat commits the user message before generation and the assistant message afterward. Failures can leave partial turns, and retries append messages. There is no idempotency or whole-turn-atomicity guarantee. The SQLite connection fix closes each operation's connection; it does not change this persistence contract.
+```powershell
+.venv/Scripts/python.exe -m unittest discover -s backend/rpgagents/tests -p 'test_*.py'
+```
 
-This main-based checkout has no MCP server or entry point. No unmerged retrieval/provider implementation was imported. See [main backend reliability](docs/MAIN_BACKEND_RELIABILITY.md) for current behavior, offline commands, setup limits and the SQLite regression.
+The default suite uses deterministic fixtures and mocked providers. The live three-game class is opt-in and skipped by default. Tests use temporary stores; no paid query is needed. See the [technical report](docs/HYBRID_RETRIEVAL_REPORT.md) for exact baselines, final results and limitations.
+
+After installing the package, start the MCP stdio server with `rpgagents-mcp` or `python -m rpgagents.mcp_server`. It loads the first existing `.env` at the repository root or `backend/rpgagents/`, in that order. `ask_game_question` shares the HTTP answer pipeline; `search_game_knowledge` returns assessed evidence context. Both use Groq assessment, and neither writes conversation messages. MCP behavior was tested through the in-process dispatcher; an external stdio session was not exercised.
+
+### Request and failure contract
+
+Required game names, questions, and chat messages are stripped of surrounding whitespace and must contain at least one character. HTTP rejects missing, incompatible, or blank required fields with 422 before search or persistence. MCP also validates its required query and conversation-ID text.
+
+`/ask` and `/chat` preserve their existing string `result`/`answer` fields. Verified source quotations, partial support, no usable evidence, and handled verification/provider failures can all return HTTP 200; 200 alone is not proof of a factual answer. Escaping exceptions return HTTP 500 with a safe message; diagnostic tracebacks remain in server logs. MCP internal tool/resource errors also use safe messages. A typed outcome schema is deferred to a future compatible API change after the freeze.
+
+Chat writes commit separately: failed generation can leave a user message, and retries append messages. Conversation writes are not idempotent and whole turns are not atomic. `/health` is a static liveness response, not a dependency-readiness check.
 
 ## 🏗️ Architecture
 
@@ -102,13 +250,12 @@ This main-based checkout has no MCP server or entry point. No unmerged retrieval
 │      Backend (Port 8000 - FastAPI)               │
 ├──────────────────────────────────────────────────┤
 │                                                   │
-│   Retrieve cached snippets or search the web      │
-│   Groq formats the retrieved snippets             │
-│   Formatting failure returns raw snippets         │
+│   GameSearchTool.search()                        │
+│   ├─ Chroma + metadata checks + local reranking  │
+│   ├─ Groq assesses complete question coverage   │
+│   └─ Incomplete: web search, index, reassess     │
 │       ↓                                           │
-│   GameSearchTool                                  │
-│   ├─ ChromaDB (cached)     [Fast ⚡]             │
-│   └─ Serper + DuckDuckGo   [Web Search]          │
+│   Validated quotations + citations, or uncertainty│
 │       ↓                                           │
 │   Conversation Store (SQLite)                    │
 │       ↓                                           │
@@ -127,7 +274,7 @@ This main-based checkout has no MCP server or entry point. No unmerged retrieval
 
 * **Sidebar Toggle**: Click button or press `Ctrl+K` to open/close
 * **Game Selection**: Set game name at top
-* **Conversation History**: Persists per game in SQLite
+* **Conversation History**: Persists in SQLite with game-name metadata
 * **Message Storage**: User + Assistant messages stored with timestamps
 * **Auto-Save**: State saved to localStorage
 * **Responsive**: Adjusts width (min 280px, max 600px) via drag
@@ -135,18 +282,33 @@ This main-based checkout has no MCP server or entry point. No unmerged retrieval
 
 ## ⚙️ Configuration
 
-### Relevance Threshold (ChromaDB Distance)
-**Current**: `0.45`
-- Cached snippets below this distance are eligible for return; no eligible snippets trigger web fallback.
-- The displayed distance-derived percentage is not a calibrated probability of factual correctness.
+### Cache Retrieval
+- ChromaDB returns up to 30 candidates; cosine distance does not decide acceptance.
+- Game, platform/mode, named subject, acquisition intent, season, and freshness checks run before a
+  local `cross-encoder/ms-marco-MiniLM-L6-v2` reranker. Scores order candidates;
+  they do not certify answer completeness.
+- A diverse pool of up to 12 passages receives a structured evidence assessment.
+  Every requested fact and condition must be supported before cache reuse.
+  Incomplete cache evidence triggers web search and the same assessment contract.
+- `CACHE_FRESHNESS_TTL_SECONDS=3600` controls reuse for time-sensitive questions.
+  Recently retrieved trusted sources can be reused without publication dates.
+  Known source dates still must be within 90 days; retrieval time does not prove latest status.
+  Explicit current/latest requests also require evidence establishing current status.
+- The reranker downloads weights on first use and stays loaded per backend process.
+  Cached reranker failure triggers web refresh; fresh evidence still requires assessment when ranking is unavailable.
 
-Adjust in: [src/rpgagents/tools/game_search_tool.py](backend/rpgagents/src/rpgagents/tools/game_search_tool.py#L86)
+Implementation: [game_search_tool.py](backend/rpgagents/src/rpgagents/tools/game_search_tool.py)
 
 ### Response Format
-The HTTP formatter requests 2–4 sentences and a source URL when present. Raw-snippet and failure-string fallbacks keep their existing formats. See [main.py](backend/rpgagents/src/rpgagents/main.py).
+The API renders assessed source quotations with mapped citations. Partial answers
+include uncertainty; there is no additional generative formatting call.
+See [answer_evidence.py](backend/rpgagents/src/rpgagents/tools/answer_evidence.py).
+
+The separate CrewAI CLI path retains its [task configuration](backend/rpgagents/src/rpgagents/config/tasks.yaml).
 
 ### LLM Temperature
-The HTTP formatter uses temperature 0.2. The separate CrewAI CLI uses temperature 0.3 in [crew.py](backend/rpgagents/src/rpgagents/crew.py).
+The API evidence assessor uses temperature `0`. The separate CrewAI CLI settings
+are defined in [crew.py](backend/rpgagents/src/rpgagents/crew.py).
 
 ## 📂 Project Structure
 
@@ -156,7 +318,8 @@ Lore-X/
 ├── .env (API keys configuration)
 ├── .venv/ (Python virtual environment)
 ├── pyproject.toml (package metadata and dependencies)
-├── chroma_db/ (default cache when launched from the repository root)
+├── uv.lock (locked environment)
+├── chroma_db/ (shared ChromaDB cache for API, CLI, and MCP)
 │
 ├── frontend/
 │   ├── index.html          (sidebar UI)
@@ -165,7 +328,8 @@ Lore-X/
 │   └── README.md           (frontend docs)
 │
 └── backend/
-    ├── knowledge/conversations.sqlite3 (message history)
+    ├── knowledge/
+    │   └── conversations.sqlite3          (message history)
     └── rpgagents/
         ├── README.md       (backend-specific docs)
         │
@@ -175,14 +339,17 @@ Lore-X/
             ├── main.py                    (CLI + API startup)
             ├── api.py                     (FastAPI endpoints)
             ├── crew.py                    (CrewAI agents)
+            ├── chroma_path.py             (shared cache path resolver)
             ├── conversation_store.py      (SQLite storage)
+            ├── input_validation.py        (shared required-text validation)
             │
             ├── config/
             │   ├── agents.yaml            (agent definitions)
             │   └── tasks.yaml             (task definitions)
             │
             └── tools/
-                ├── game_search_tool.py    (RAG + fallback logic)
+                ├── game_search_tool.py    (cache/web retrieval + assessment routing)
+                ├── answer_evidence.py     (structured assessment + quotation rendering)
                 └── web_search_tool.py     (Serper + DuckDuckGo)
 ```
 

@@ -35,3 +35,10 @@ logs/
 # OS Generated
 .DS_Store
 Thumbs.db
+
+# Disposable validation stores and managed document registries
+.tmp/
+*.documents.sqlite3
+*.documents.sqlite3.initialized
+*.documents.sqlite3-wal
+*.documents.sqlite3-shm

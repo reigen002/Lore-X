@@ -6,7 +6,6 @@ import re
 import sqlite3
 import sys
 import tempfile
-from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -18,6 +17,9 @@ with patch("dotenv.load_dotenv"), patch("socket.create_connection", side_effect=
     from rpgagents.conversation_store import ConversationStore
     from rpgagents.tools.game_search_tool import GameSearchTool
 from fastapi.testclient import TestClient
+from rpgagents.tools.answer_evidence import (
+    EvidenceAssessment, EvidencePassage, RetrievalResult, assess_evidence, validate_assessment,
+)
 
 
 class ApiReliabilityTests(unittest.TestCase):
@@ -189,24 +191,24 @@ class ApiReliabilityTests(unittest.TestCase):
         self.assertIn(private, "\n".join(logs.output))
         self.provider.assert_not_called()
 
-    def test_formatting_exception_preserves_raw_snippet_fallback_and_logs_traceback(self):
+    def test_verification_failure_is_safe_without_unchecked_snippet_fallback(self):
         private = "private fixture provider diagnostic"
-        snippets = "Known source fact.\nSource: guide.txt"
+        passages = [EvidencePassage("p1", "Unchecked source fact.", "guide.txt")]
+        with patch("rpgagents.tools.answer_evidence._request_assessment", side_effect=RuntimeError(private)), self.assertLogs(
+            "rpgagents.tools.answer_evidence", level="WARNING"):
+            assessed = assess_evidence("Valorant", "Timing?", passages)
         tool = MagicMock()
-        tool._run.return_value = snippets
-        client = MagicMock()
-        client.chat.completions.create.side_effect = RuntimeError(private)
-        with patch.object(main, "GameSearchTool", return_value=tool), patch(
-            "groq.Groq", return_value=client
-        ), self.assertLogs(main.logger) as logs:
+        tool.search.return_value = RetrievalResult("Valorant", "Timing?", "none", assessed)
+        with patch.object(main, "GameSearchTool", return_value=tool):
             response = self.client.post("/chat", json={"game_name": "Valorant", "message": "Timing?"})
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["answer"], snippets)
+        answer = response.json()["answer"]
+        self.assertIn("verification is temporarily unavailable", answer)
+        self.assertNotIn("Unchecked source fact", answer)
         self.assertNotIn(private, response.text)
-        self.assertIn("Traceback", "\n".join(logs.output))
-        self.assertIn(private, "\n".join(logs.output))
         self.assertEqual(self.rows("SELECT role, content FROM messages ORDER BY created_at"),
-                         [("user", "Timing?"), ("assistant", snippets)])
+                         [("user", "Timing?"), ("assistant", answer)])
+        self.provider.assert_not_called()
 
     def test_recovered_outer_exception_keeps_diagnostics_out_of_answer(self):
         private = "private fixture primary search diagnostic"
@@ -225,24 +227,26 @@ class ApiReliabilityTests(unittest.TestCase):
 
     def test_empty_retrieval_remains_http_200_without_provider_call(self):
         tool = MagicMock()
-        tool._run.return_value = ""
+        tool.search.return_value = RetrievalResult("Valorant", "Timing?", "none", EvidenceAssessment([]))
         with patch.object(main, "GameSearchTool", return_value=tool):
             response = self.client.post("/ask", json={"game_name": "Valorant", "query": "Timing?"})
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["result"], "No information found.")
+        self.assertIn("couldn't verify an answer", response.json()["result"])
         self.provider.assert_not_called()
         self.assertEqual(self.rows("SELECT count(*) FROM messages"), [(0,)])
 
-    def test_formatted_success_uses_main_response_schema_and_commits_both_messages(self):
+    def test_verified_success_uses_main_response_schema_and_commits_both_messages(self):
+        passages = [EvidencePassage("p1", "Known answer.", "guide.txt")]
+        assessed = validate_assessment({"fully_answers": True, "current_status_supported": False,
+            "requirements": [{"question": "Timing?", "status": "supported", "evidence": [
+                {"passage_id": "p1", "quote": "Known answer."}]}]}, passages)
         tool = MagicMock()
-        tool._run.return_value = "Source snippets"
-        client = MagicMock()
-        client.chat.completions.create.return_value = SimpleNamespace(
-            choices=[SimpleNamespace(message=SimpleNamespace(content="<think>Internal</think>Known answer."))])
-        with patch.object(main, "GameSearchTool", return_value=tool), patch("groq.Groq", return_value=client):
+        tool.search.return_value = RetrievalResult("Valorant", "Timing?", "cache", assessed)
+        with patch.object(main, "GameSearchTool", return_value=tool):
             response = self.client.post("/chat", json={"game_name": "Valorant", "message": "Timing?"})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(set(response.json()), {"conversation_id", "game_name", "answer", "timestamp"})
-        self.assertEqual(response.json()["answer"], "Known answer.")
+        self.assertEqual(response.json()["answer"], "Known answer.\nSource: guide.txt")
         self.assertEqual(self.rows("SELECT role, content FROM messages ORDER BY created_at"),
-                         [("user", "Timing?"), ("assistant", "Known answer.")])
+                         [("user", "Timing?"), ("assistant", response.json()["answer"])])
+        self.provider.assert_not_called()

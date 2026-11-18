@@ -44,14 +44,14 @@ class Rpgagents:
                 self.tasks_config = yaml.safe_load(f)
 
         # Standardizing on Groq (Cloud-Only)
-        logger.info("🤖 Using LLM: Groq qwen/qwen3.6-27b (Cloud Only)")
+        logger.info("🤖 Using LLM: Groq qwen/qwen3.8-27b (Cloud Only)")
         api_key = os.getenv("GROQ_API_KEY")
         
         if not api_key:
             logger.warning("⚠️ GROQ_API_KEY not found. Agent execution may fail.")
         
         self._llm = LLM(
-            model="groq/qwen/qwen3.6-27b",
+            model="groq/qwen/qwen3.8-27b",
             api_key=api_key,
             temperature=0.3
         )
@@ -107,4 +107,3 @@ class Rpgagents:
             cache=False,
             max_rpm=100,
         )
-
