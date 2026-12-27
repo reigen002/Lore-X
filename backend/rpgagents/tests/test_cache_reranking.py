@@ -64,7 +64,9 @@ class CacheRerankingTests(unittest.TestCase):
             }, passages, needs_current=needs_current)
 
         # Model I/O is mocked; metadata/identity/intent validation and routing are real.
-        with patch.object(GameSearchTool, "_rerank_scores", side_effect=score_passages) as rank, patch.object(
+        with patch.dict("os.environ", {"RETRIEVAL_RERANK": "1"}), patch.object(
+            GameSearchTool, "_rerank_scores", side_effect=score_passages
+        ) as rank, patch.object(
             GameSearchTool, "_ingest_local_files"
         ), patch.object(GameSearchTool, "index_documents"), patch.object(
             WebSearchTool, "search", return_value=[{"href": SOURCE, "content": "WEB REFRESH: " + DOCUMENT}]

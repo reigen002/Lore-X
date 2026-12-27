@@ -58,25 +58,29 @@ Subsequent requests send the last returned conversation ID.
 
 ### API handling and persistence
 
-1. FastAPI parses `ChatRequest`: required string fields `game_name` and `message`, plus an optional `conversation_id`. Missing fields or incompatible types result in request validation errors, normally HTTP 422. The model does not require nonempty strings; that check exists only in the browser.
-2. `chat()` asks `ConversationStore.create_or_get_conversation()` for an ID. A supplied ID is reused if found; an absent or unknown ID creates a new UUID conversation titled `<game_name> chat`.
-3. The user message is inserted into SQLite and the conversation's `updated_at` is changed.
-4. `quick_search(game_name, message)` runs retrieval and evidence rendering.
-5. The resulting string is inserted as an assistant message.
-6. The endpoint returns `ChatResponse`.
+1. FastAPI parses `ChatRequest`: required `game_name` and `message` text, plus an optional `conversation_id`. The shared required-text schema strips surrounding whitespace and requires at least one character. Missing fields, incompatible types, empty strings and whitespace-only strings return HTTP 422 before search or persistence. `/ask` and conversation creation use the same required-text rule.
+2. The API reserves a bounded search slot, creates or looks up the conversation for the authenticated profile, checks the game and acquires the conversation lock.
+3. It reads the last supported topic if present, then writes the original user message and updates the conversation timestamp.
+4. `search_answer` uses the resolved query for retrieval and source verification.
+5. The assistant message, outcome, route and optional topic are committed together.
+6. The endpoint returns the original fields plus any requested details.
 
-Example response shape; the answer is illustrative:
+Example response with details enabled
 
 ```json
 {
   "conversation_id": "<conversation-uuid>",
   "game_name": "Hollow Knight",
-  "answer": "<answer text, usually followed by a source URL>",
+  "answer": "<answer text with source citations>",
+  "outcome": "answered",
+  "route": "cache",
   "timestamp": "<ISO timestamp>"
 }
 ```
 
-SQLite defaults to `backend/knowledge/conversations.sqlite3`. Conversations and individual messages have UUIDs and timestamps. Message inserts commit separately, so a failed request can leave a user message without a corresponding assistant message.
+SQLite defaults to `backend/knowledge/conversations.sqlite3`. Conversations and individual messages have UUIDs and timestamps. Message inserts commit separately, so a failed request can leave a user message without a corresponding assistant message. Retrying with the same conversation ID appends messages; writes are not idempotent and a whole chat turn is not atomic. Store transaction scopes close their connections after success or failure.
+
+Default clients retain the string response contract. Detailed clients can distinguish full support, partial support, abstention, retrieval failure and verification failure even when HTTP returns 200. Unexpected errors return a safe 500 with diagnostics retained in server logs.
 
 ### Browser response handling
 
@@ -88,31 +92,39 @@ The save triggered by receiving the conversation ID happens before the successfu
 
 ```mermaid
 flowchart TD
-    A[GameSearchTool.search] --> B[Normalize game; ingest local files]
-    B --> C[Query up to 30 cached chunks]
-    C --> D[Validate metadata, identity, scope and freshness]
-    D --> E[Rerank; retain up to 12 diverse passages]
+    A[GameSearchTool.search] --> B[Plan search variants within one request deadline]
+    B -->|Unresolved subject| X[Ask for clarification]
+    B -->|Searchable| C[Retrieve and fuse per game and variant]
+    C --> P[Expand compatible adjacent source-section context]
+    P --> D[Validate metadata, identity, scope and freshness]
+    D --> E[Optionally rerank and retain up to 12 diverse passages]
     E --> F[Groq assesses all requested facts and conditions]
     F --> G{Complete and source quotations valid?}
     G -- Yes --> H[Return structured cache result]
-    G -- No --> I[One WebSearchTool.search invocation]
-    I --> J[Index extracted passages; replace obsolete source chunks]
-    J --> K[Combine fresh evidence with compatible cached evidence]
+    F -->|Assessor error| U[Verification unavailable; stop]
+    G -- No --> I[Initial WebSearchTool.search invocation]
+    I --> J[Validate and deduplicate web results]
+    J -->|Articles| R[Publish, check read-back, rerun retrieval]
+    R --> K[Combine fresh evidence with compatible cached evidence]
+    J -->|Temporary evidence| K
     K --> L[Apply the same evidence assessment]
-    L --> M[Render supported quotations or uncertainty]
+    L -->|Complete or no correction possible| M[Render supported quotations or uncertainty]
+    L -->|Missing fact; correction budget remains| T[One targeted search retaining original question]
+    T --> I
+    L -->|Assessor error| U
 ```
 
-Each request constructs a tool using the shared Chroma path (default `<repository root>/chroma_db`) and local `all-MiniLM-L6-v2` embeddings. Existing legacy collections migrate to cosine distance. Optional TXT files in `backend/rpgagents/data/raw/<game_id>/` are ingested before lookup. Game names become lowercase collection IDs with spaces and hyphens replaced by underscores.
+The search tool normalizes the game ID, discovers unmanaged local TXT files and opens Chroma with `all-MiniLM-L6-v2` embeddings. Existing collections keep their original distance geometry.
 
-Cosine distance selects up to 30 candidates. The local `cross-encoder/ms-marco-MiniLM-L6-v2` orders the full question against complete passages; its old 3.0 score cutoff no longer decides answerability. A bounded pool of 12 passages retains complementary sources. Cache reranker failures trigger web fallback; fresh evidence still requires assessment when local ranking is unavailable.
+For managed records, vector retrieval and BM25 each select up to 30 candidates from a common active registry snapshot. SQLite generations invalidate cached postings as documents change. Reciprocal rank fusion deduplicates and retains up to 40 candidates. The optional CPU cross-encoder can reorder passages before selection. The assessor receives up to 12 passages and 12,000 text characters. Managed results keep their fused order on reranker failure. Legacy collections can expand compatible adjacent chunks.
 
 Game, platform/mode, named subject, acquisition intent and explicit season checks remain before assessment. Blocked domains are excluded; known gaming and official sources are preferred, and other HTTP sources must identify the game. Local filenames are eligible. For time-sensitive requests, cached passages need recent retrieval under `CACHE_FRESHNESS_TTL_SECONDS` (default 3600), release/season evidence, and valid source dates within 90 days when known. Trusted sources can have unknown source dates during the TTL. Older seasons are excluded when a newer season exists among eligible passages. None of these checks establishes latest status by itself.
 
-The assessor sees text, source, title and metadata. It identifies every requested fact and condition, marking each supported, missing or conflicting. Local validation rejects malformed structured output, empty requirements, unknown passage IDs and invented quotations. Cache reuse requires a complete verdict, supported requirements and, for open-ended current/latest questions, evidence of current status. Dated historical questions do not need proof that their release remains the latest.
+The assessor sees text, source, title and metadata. It identifies every requested fact and condition, marking each supported, missing or conflicting. Requirements must retain their requested subject; an ingredient's recipe cannot answer where the final item is crafted. Local validation rejects malformed structured output, empty requirements, unknown passage IDs and invented quotations. A narrow unresolved-subject snippet check can downgrade supported evidence to missing. Cache reuse requires a complete verdict, supported requirements and, for open-ended current/latest questions, evidence of current status. Dated historical questions do not need proof that their release remains the latest.
 
-On insufficient cache support, the tool invokes web search once. That invocation can make several prepared search queries and bounded page fetches. Fresh results use the same passage windows for indexing and assessment. IDs depend on source and source-local chunk position rather than other documents' order. Obsolete source chunks are deleted only after replacement upserts succeed. Older text from a refreshed source is excluded from the final evidence pool. Compatible evidence from other cached sources can fill missing facts.
+On insufficient cache support without an assessor error, the tool invokes an initial web search. That invocation can make several prepared search queries and bounded page fetches. One further round can target an explicit missing requirement while retaining the full original question; conflict or assessor error stops correction. Fresh results preserve headings and source section membership for indexing and assessment. IDs depend on source and source-local chunk position rather than other documents' order. Obsolete source chunks are deleted only after replacement upserts succeed. Older text from a refreshed source is excluded from the final evidence pool. Compatible evidence from other cached sources can fill missing facts.
 
-At most one cache assessment and one post-search assessment occur per request; empty evidence needs no provider call. `search()` returns `RetrievalResult`; CrewAI's `_run()` retains a string context interface.
+At most one cache assessment and two post-search assessments occur under the default two-round budget. Empty or unchanged evidence skips assessment. Assessor errors stop further search and return verification unavailability. `search()` returns `RetrievalResult` and CrewAI's `_run()` retains a string context interface. See the [planner, trace and budget settings](SEARCH_RUNTIME.md#query-planning-and-recovery) for the optional single rewrite before retrieval.
 
 ## 3. Web search provider and extraction flow
 
@@ -137,7 +149,7 @@ flowchart TD
     O --> P[Return usable title, href, content dictionaries]
 ```
 
-1. Standard queries target wikis, official documentation, then guide/walkthrough results. Explicit compound questions add focused searches for follow-up parts, carrying the subject from the first part. Freshness queries begin with neutral question terms, correcting the observed `latset` typo to `latest`. New-item questions add an unlock/obtain search; other freshness questions add latest update/season terms. The final new-item query uses a season number discovered in trusted candidates, or explicitly requested by the user, to refine the topic search. If those candidates identify a Rocket/Battle/Season Pass, its name and free-reward terms are used; otherwise unlock/obtain terms are used. Without a known season, the final query searches a wiki. This refines retrieval without asserting that the discovered season is current. Hollow Knight, Elden Ring, and Dark Souls receive a preferred wiki query at the beginning.
+1. The planner classifies intent and constructs at most four prepared searches per round. Procedures emphasize tutorials, locations emphasize place names and strategies emphasize tactics. Compound questions can add focused searches. Freshness queries start with neutral terms and may use a requested or observed season to narrow discovery. A discovered season never establishes current status. A domain with repeated citations in the same game or a catalog entry can suggest one site search. For a single procedural question, an optional directory hint can supply an unambiguous same-origin article before general discovery. Every article goes through the same admission and evidence checks.
 2. Serper is tried first for each prepared query. Without `SERPER_API_KEY`, it returns no results and DuckDuckGo is used. Serper requests up to ten US/English results with a ten-second request timeout.
 3. DuckDuckGo uses `ddgs` if importable, otherwise `duckduckgo_search`. Empty provider results or exceptions trigger an HTML scraping fallback. A nonempty provider result list that is entirely removed by filtering does not itself trigger that HTML fallback.
 4. Candidate filtering checks language, query-term overlap, and game/source relevance. Topic terms and direct topic titles receive higher scores than temporal words. Item questions prefer acquisition/reward evidence in snippets and titles, with trusted sources prioritized among equally qualified candidates. Boosting/leveling-service titles are excluded from item discovery in both web and cache validation. Explicit service questions bypass the item-discovery classification. Update/release hints improve ranking; missing year or latest keywords do not prevent page fetching. A broad page title is allowed when its content can answer the question.
@@ -150,13 +162,15 @@ Accepted fresh sources remain eligible when cached under the same validation rul
 
 ## 4. Answer rendering and fallbacks
 
-`quick_search()` calls the compatible `rag_then_format()` entry point. It uses `GameSearchTool.search(...).answer()` to render validated source quotations and application-mapped citations. There is no additional model paraphrasing pass and no unchecked raw-text fallback after assessment failure.
+The API calls `search_answer()` and the CLI compatibility function `quick_search()` returns its text. `GameSearchTool.search()` provides the assessment. The renderer uses validated quotations and application-mapped citations, with no additional generative paraphrase.
 
-The evidence assessor uses Groq model `qwen/qwen3.8-27b`, `GROQ_API_KEY`, temperature 0, up to 4096 output tokens, a 35-second timeout and no SDK retries. The request supplies a strict JSON schema. Exact quotation checks establish provenance, not source truth or infallible semantic judgment; live evaluation still measures completeness, factual relationships and incorrect sources.
+The evidence assessor uses Groq model `qwen/qwen3.8-27b` with temperature 0, a maximum of 4,096 output tokens, a 35-second timeout and no SDK retries. Calls sharing a credential, model and runtime directory serialize across local workers. A sanitized cooldown record survives process restarts. The provider wait limit is one second. The quota applies across these workers and does not cover separate hosts.
+
+Each assessment uses JSON-object mode directly, avoiding the observed strict-schema rejection and subsequent quota-consuming recovery attempt. A provider HTTP 429 with an explicit cooldown of at most 30 seconds permits one wait and retry with identical evidence; there are at most two provider attempts per assessment, each with a 35-second timeout. Other errors, longer waits, unknown delays and repeated rate limits are returned without further retries. Rate-limit and cooldown responses explain the limit and display the available retry timing.
 
 Incomplete evidence produces a qualified partial answer when supported facts exist. Missing current/latest support receives an explicit qualifier. Provider, parsing or citation-validation failures produce an uncertainty response without exposing unchecked passages. No evidence also produces uncertainty. API request/response envelopes and conversation persistence remain compatible.
 
-Browser validation, FastAPI request validation, non-2xx/network error display and persistence error handling remain as described above. An unexpected exception escaping `rag_then_format()` still reaches `quick_search()`'s compatibility fallback; ordinary retrieval and assessment failures are handled inside the structured path.
+Search initialization failures become retrieval failures without a second search. Web transport outages and successful searches with no support produce distinct outcomes. A provider failure during assessment stops correction.
 
 ## 5. Conversation behavior on later requests
 
@@ -169,17 +183,17 @@ sequenceDiagram
     participant Search as Retrieval + evidence rendering
     User->>Browser: Submit next question
     Browser->>API: POST /chat with saved conversation_id
-    API->>SQLite: Look up ID and save user message
-    API->>Search: game_name + current message only
+    API->>SQLite: Check owner and game, read last topic and save original message
+    API->>Search: Game and resolved query
     Search-->>API: Answer
     API->>SQLite: Save assistant message
     API-->>Browser: Answer + same conversation_id
     Browser-->>User: Display answer
 ```
 
-Stored conversation history groups messages but does not supply context to retrieval or Groq. A follow-up such as “Where is it?” is processed without prior messages. The browser also does not call the history endpoints after a reload.
+Only a short entity grounded in the immediately preceding complete answer can resolve a clear reference. For example, “Where is it?” can become “Where is Silver Key?”. Failed, ambiguous and unsupported turns cannot supply a new subject. The raw transcript stays outside retrieval.
 
-Changing the game field does not reset `currentConversationId`. The store reuses an existing ID without checking its game name, so questions about different games can be stored under the original conversation metadata. There is no new-chat control or conversation selector in the current sidebar.
+Changing games clears the active chat ID. The store also checks the original game before permitting an append. History and New chat provide explicit controls for restoring or starting conversations.
 
 ## 6. Other entry points
 

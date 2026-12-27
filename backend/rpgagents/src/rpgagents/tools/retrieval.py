@@ -3,13 +3,21 @@
 Injected rankers implement ``rerank(query, rows) -> rows`` and return exactly the
 supplied identities in preferred order. Their failures retain fused results.
 """
-from collections import Counter
+from collections import Counter, OrderedDict
 from concurrent.futures import Future, TimeoutError
 from dataclasses import dataclass
 import math
 import threading
 
-from rpgagents.tools.hybrid_retrieval import _bm25
+from rpgagents.tools.hybrid_retrieval import BM25Index
+
+
+# One immutable snapshot per cached namespace. A new revision replaces the old one.
+_snapshots = OrderedDict()
+_snapshot_lock = threading.Lock()
+_MAX_NAMESPACES = 4
+_MAX_ROWS = 10000
+_MAX_CHARS = 4_000_000
 
 
 def _positive_integer(name, value, maximum=10000):
@@ -37,9 +45,10 @@ class RetrievalConfig:
 class HybridRetriever:
     """Both lanes read one active registry snapshot; vectors cannot add sources."""
 
-    def __init__(self, collection, records_callable, config=None, reranker=None):
+    def __init__(self, collection, records_callable, config=None, reranker=None, *, snapshot_key=None):
         self.collection = collection
         self.records_callable = records_callable
+        self.snapshot_key = snapshot_key
         self.config = config or RetrievalConfig()
         self.reranker = reranker
         self.last_diagnostics = {}
@@ -69,6 +78,28 @@ class HybridRetriever:
         if len(games) > 1:
             raise ValueError("Registry snapshot mixes game namespaces")
         return rows
+
+    def _candidates(self, lexical):
+        key = self.snapshot_key() if self.snapshot_key else None
+        self.last_diagnostics["snapshot_cache_hit"] = False
+        if key:
+            with _snapshot_lock:
+                cached = _snapshots.get(key[:2])
+                if cached and cached[0] == key[2]:
+                    _snapshots.move_to_end(key[:2])
+                    self.last_diagnostics["snapshot_cache_hit"] = True
+                    return cached[1], cached[2]
+        records = self._snapshot()
+        postings = BM25Index(records.values()) if lexical else None
+        if (key and lexical and len(records) <= _MAX_ROWS
+                and sum(len(r["text"]) + len(str(r["metadata"])) for r in records.values()) <= _MAX_CHARS
+                and key == self.snapshot_key()):
+            with _snapshot_lock:
+                _snapshots[key[:2]] = (key[2], records, postings)
+                _snapshots.move_to_end(key[:2])
+                while len(_snapshots) > _MAX_NAMESPACES:
+                    _snapshots.popitem(last=False)
+        return records, postings
 
     def _dense(self, query, records):
         count = self.collection.count()
@@ -119,7 +150,7 @@ class HybridRetriever:
         if not query.strip():
             return []
         # Registry errors propagate: an unavailable registry is not an empty index.
-        records = self._snapshot()
+        records, postings = self._candidates(mode != "vector")
         self.last_diagnostics["registry_count"] = len(records)
         if not records:
             return []
@@ -129,9 +160,7 @@ class HybridRetriever:
                 dense = self._dense(query, records)
             except Exception as exc:
                 self.last_diagnostics["dense_error"] = type(exc).__name__
-        # ponytail: O(N) lexical scoring over bounded registry records; add a
-        # revisioned inverted index only after corpus latency requires it.
-        lexical = _bm25(query, list(records.values()))[:self.config.lexical_limit] if mode != "vector" else []
+        lexical = postings.search(query, self.config.lexical_limit) if mode != "vector" else []
         self.last_diagnostics.update(dense_ids=[r["id"] for r in dense], lexical_ids=[r["id"] for r in lexical])
         scores = Counter()
         candidates = {r["id"]: r for r in lexical + dense}
@@ -139,7 +168,8 @@ class HybridRetriever:
             for rank, row in enumerate(lane, 1):
                 scores[row["id"]] += 1 / (self.config.rrf_k + rank)
         keys = sorted(scores, key=lambda key: (-scores[key], key))[:self.config.fused_limit]
-        selected = [{**candidates[key], "score": scores[key]} for key in keys]
+        selected = [{**candidates[key], "metadata": dict(candidates[key]["metadata"]), "score": scores[key]}
+                    for key in keys]
         self.last_diagnostics["fused_count"] = len(selected)
         if selected and (mode == "hybrid_rerank" or self.config.rerank):
             head = selected[:self.config.rerank_limit]

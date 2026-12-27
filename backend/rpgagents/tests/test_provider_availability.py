@@ -1,4 +1,7 @@
 import json
+import subprocess
+import sys
+import tempfile
 import threading
 import unittest
 from unittest.mock import patch
@@ -14,7 +17,7 @@ class ProviderAvailabilityTests(unittest.TestCase):
     def setUp(self):
         self.passages = [EvidencePassage("p1", "Defusing takes 5 seconds with a kit.", "guide.txt")]
         self.decision = {"fully_answers": True, "current_status_supported": False,
-            "requirements": [{"question": "Time with a kit", "status": "supported",
+            "requirements": [{"question": "Time with a kit", "answer": "5 seconds", "status": "supported",
                 "evidence": [{"passage_id": "p1", "quote": self.passages[0].text}]}]}
         self.now = 100.0
         self.sleeps = []
@@ -23,8 +26,10 @@ class ProviderAvailabilityTests(unittest.TestCase):
         self.clients = []
         self.handler = None
         self.real_groq = Groq
-        patches = [patch.dict("os.environ", {"GROQ_API_KEY": "test-key-private"}),
-                   patch.object(answer_evidence, "_provider_budgets", {}, create=True),
+        runtime = tempfile.TemporaryDirectory()
+        self.addCleanup(runtime.cleanup)
+        patches = [patch.dict("os.environ", {"GROQ_API_KEY": "test-key-private", "LORE_X_RUNTIME_DIR": runtime.name}),
+                   patch("time.time", side_effect=lambda: self.now),
                    patch.object(answer_evidence, "PROVIDER_MAX_WAIT_SECONDS", 1.0, create=True),
                    patch("time.monotonic", side_effect=lambda: self.now),
                    patch("time.sleep", side_effect=self.sleep),
@@ -193,6 +198,29 @@ class ProviderAvailabilityTests(unittest.TestCase):
         self.assertEqual(diagnostics["provider_calls"], 0)
         self.assertTrue(diagnostics["cooldown_skipped"])
         self.assertEqual(diagnostics["source_error_class"], "RateLimitError")
+
+    def test_rate_limit_survives_fresh_worker_and_runtime_directory_is_isolated(self):
+        self.responses = [self.limited({"retry-after": "120"}), self.success()]
+        self.assess()
+        with tempfile.TemporaryDirectory() as other, patch.dict("os.environ", {"LORE_X_RUNTIME_DIR": other}):
+            self.assertTrue(self.assess().complete)
+        self.now += 10
+        child = subprocess.run([sys.executable, "-c", """
+from unittest.mock import patch
+from rpgagents.tools.answer_evidence import _provider_slot, ProviderCooldownError
+details = {}
+try:
+    with patch('time.time', return_value=110), _provider_slot('test-key-private', details):
+        raise AssertionError('Second worker bypassed cooldown')
+except ProviderCooldownError:
+    print(details['cooldown_seconds'])
+"""], timeout=20, capture_output=True, text=True)
+        self.assertEqual(child.returncode, 0, child.stderr)
+        self.assertEqual(float(child.stdout), 110.0)
+        skipped = self.assess()
+        self.assertEqual(skipped.error, "ProviderCooldownError")
+        self.assertEqual(self.diagnostics(skipped)["cooldown_seconds"], 110.0)
+        self.assertEqual(len(self.calls), 2)
 
     def test_short_cooldown_waits_once_then_allows_a_new_call(self):
         self.responses = [self.success(headers={"x-ratelimit-remaining-tokens": "0",

@@ -1,0 +1,424 @@
+{
+  "summary": {
+    "dataset_sha256": "097406bee0f61d5d2a3e15e0029bb0fba2c8f6fb14e88485fe3361f7fbe9c98e",
+    "model": "sentence-transformers/all-MiniLM-L6-v2",
+    "revision": "1110a243fdf4706b3f48f1d95db1a4f5529b4d41",
+    "cpu_threads": 2,
+    "games": 9,
+    "documents": 100,
+    "queries": 22,
+    "expanded": 3,
+    "original": {
+      "recall_at_5": 0.962121,
+      "recall_at_10": 1,
+      "mrr_at_10": 0.727273,
+      "ndcg_at_10": 0.801384,
+      "median_ms": 24.11
+    },
+    "planned": {
+      "recall_at_5": 0.962121,
+      "recall_at_10": 1,
+      "mrr_at_10": 0.727273,
+      "ndcg_at_10": 0.801384,
+      "median_ms": 23.75
+    }
+  },
+  "pairs": [
+    {
+      "id": "minecraft_enchanting",
+      "variants": 2,
+      "planned": {
+        "recall_at_5": 1,
+        "recall_at_10": 1,
+        "mrr_at_10": 1,
+        "ndcg_at_10": 1,
+        "latency_ms": 36.49109999969369
+      },
+      "original": {
+        "recall_at_5": 1,
+        "recall_at_10": 1,
+        "mrr_at_10": 1,
+        "ndcg_at_10": 1,
+        "latency_ms": 26.644300000043586
+      }
+    },
+    {
+      "id": "minecraft_portal",
+      "variants": 1,
+      "original": {
+        "recall_at_5": 1,
+        "recall_at_10": 1,
+        "mrr_at_10": 0.3333333333333333,
+        "ndcg_at_10": 0.5437713091520254,
+        "latency_ms": 23.59249999972235
+      },
+      "planned": {
+        "recall_at_5": 1,
+        "recall_at_10": 1,
+        "mrr_at_10": 0.3333333333333333,
+        "ndcg_at_10": 0.5437713091520254,
+        "latency_ms": 23.936899999171146
+      }
+    },
+    {
+      "id": "terraria_hardmode",
+      "variants": 1,
+      "planned": {
+        "recall_at_5": 1,
+        "recall_at_10": 1,
+        "mrr_at_10": 1,
+        "ndcg_at_10": 1,
+        "latency_ms": 23.11290000034205
+      },
+      "original": {
+        "recall_at_5": 1,
+        "recall_at_10": 1,
+        "mrr_at_10": 1,
+        "ndcg_at_10": 1,
+        "latency_ms": 23.900500000308966
+      }
+    },
+    {
+      "id": "terraria_tinkerer",
+      "variants": 1,
+      "original": {
+        "recall_at_5": 1,
+        "recall_at_10": 1,
+        "mrr_at_10": 0.5,
+        "ndcg_at_10": 0.6309297535714575,
+        "latency_ms": 28.175400000691297
+      },
+      "planned": {
+        "recall_at_5": 1,
+        "recall_at_10": 1,
+        "mrr_at_10": 0.5,
+        "ndcg_at_10": 0.6309297535714575,
+        "latency_ms": 22.052100001019426
+      }
+    },
+    {
+      "id": "terraria_nights_edge",
+      "variants": 1,
+      "planned": {
+        "recall_at_5": 1,
+        "recall_at_10": 1,
+        "mrr_at_10": 0.5,
+        "ndcg_at_10": 0.6309297535714575,
+        "latency_ms": 20.783999998457148
+      },
+      "original": {
+        "recall_at_5": 1,
+        "recall_at_10": 1,
+        "mrr_at_10": 0.5,
+        "ndcg_at_10": 0.6309297535714575,
+        "latency_ms": 24.310300001161522
+      }
+    },
+    {
+      "id": "stardew_backpack",
+      "variants": 1,
+      "original": {
+        "recall_at_5": 1,
+        "recall_at_10": 1,
+        "mrr_at_10": 0.5,
+        "ndcg_at_10": 0.6934264036172708,
+        "latency_ms": 21.001799999794457
+      },
+      "planned": {
+        "recall_at_5": 1,
+        "recall_at_10": 1,
+        "mrr_at_10": 0.5,
+        "ndcg_at_10": 0.6934264036172708,
+        "latency_ms": 20.872299999609822
+      }
+    },
+    {
+      "id": "stardew_watering",
+      "variants": 2,
+      "planned": {
+        "recall_at_5": 1,
+        "recall_at_10": 1,
+        "mrr_at_10": 0.3333333333333333,
+        "ndcg_at_10": 0.5,
+        "latency_ms": 34.26789999866742
+      },
+      "original": {
+        "recall_at_5": 1,
+        "recall_at_10": 1,
+        "mrr_at_10": 0.3333333333333333,
+        "ndcg_at_10": 0.5,
+        "latency_ms": 21.824400000696187
+      }
+    },
+    {
+      "id": "stardew_pendant",
+      "variants": 1,
+      "original": {
+        "recall_at_5": 0.6666666666666666,
+        "recall_at_10": 1,
+        "mrr_at_10": 0.5,
+        "ndcg_at_10": 0.6978817289434457,
+        "latency_ms": 21.505200000319746
+      },
+      "planned": {
+        "recall_at_5": 0.6666666666666666,
+        "recall_at_10": 1,
+        "mrr_at_10": 0.5,
+        "ndcg_at_10": 0.6978817289434457,
+        "latency_ms": 22.071199999118107
+      }
+    },
+    {
+      "id": "skyrim_golden_claw",
+      "variants": 1,
+      "planned": {
+        "recall_at_5": 1,
+        "recall_at_10": 1,
+        "mrr_at_10": 1,
+        "ndcg_at_10": 0.9197207891481876,
+        "latency_ms": 24.53149999928428
+      },
+      "original": {
+        "recall_at_5": 1,
+        "recall_at_10": 1,
+        "mrr_at_10": 1,
+        "ndcg_at_10": 0.9197207891481876,
+        "latency_ms": 25.577599999451195
+      }
+    },
+    {
+      "id": "skyrim_transmute",
+      "variants": 1,
+      "original": {
+        "recall_at_5": 1,
+        "recall_at_10": 1,
+        "mrr_at_10": 1,
+        "ndcg_at_10": 1,
+        "latency_ms": 22.447499999543652
+      },
+      "planned": {
+        "recall_at_5": 1,
+        "recall_at_10": 1,
+        "mrr_at_10": 1,
+        "ndcg_at_10": 1,
+        "latency_ms": 26.131500000701635
+      }
+    },
+    {
+      "id": "elden_respec",
+      "variants": 1,
+      "planned": {
+        "recall_at_5": 1,
+        "recall_at_10": 1,
+        "mrr_at_10": 1,
+        "ndcg_at_10": 1,
+        "latency_ms": 24.12729999923613
+      },
+      "original": {
+        "recall_at_5": 1,
+        "recall_at_10": 1,
+        "mrr_at_10": 1,
+        "ndcg_at_10": 1,
+        "latency_ms": 25.23289999953704
+      }
+    },
+    {
+      "id": "elden_torrent",
+      "variants": 1,
+      "original": {
+        "recall_at_5": 1,
+        "recall_at_10": 1,
+        "mrr_at_10": 0.5,
+        "ndcg_at_10": 0.7328286204777911,
+        "latency_ms": 23.45949999835284
+      },
+      "planned": {
+        "recall_at_5": 1,
+        "recall_at_10": 1,
+        "mrr_at_10": 0.5,
+        "ndcg_at_10": 0.7328286204777911,
+        "latency_ms": 22.148600000946317
+      }
+    },
+    {
+      "id": "elden_moonveil",
+      "variants": 2,
+      "planned": {
+        "recall_at_5": 1,
+        "recall_at_10": 1,
+        "mrr_at_10": 0.5,
+        "ndcg_at_10": 0.6309297535714575,
+        "latency_ms": 61.190000000351574
+      },
+      "original": {
+        "recall_at_5": 1,
+        "recall_at_10": 1,
+        "mrr_at_10": 0.5,
+        "ndcg_at_10": 0.6309297535714575,
+        "latency_ms": 25.763800000277115
+      }
+    },
+    {
+      "id": "hollow_mantis",
+      "variants": 1,
+      "original": {
+        "recall_at_5": 1,
+        "recall_at_10": 1,
+        "mrr_at_10": 1,
+        "ndcg_at_10": 1,
+        "latency_ms": 24.95009999984177
+      },
+      "planned": {
+        "recall_at_5": 1,
+        "recall_at_10": 1,
+        "mrr_at_10": 1,
+        "ndcg_at_10": 1,
+        "latency_ms": 27.59160000096017
+      }
+    },
+    {
+      "id": "hollow_crystal",
+      "variants": 1,
+      "planned": {
+        "recall_at_5": 1,
+        "recall_at_10": 1,
+        "mrr_at_10": 1,
+        "ndcg_at_10": 0.8772153153380493,
+        "latency_ms": 23.56040000086068
+      },
+      "original": {
+        "recall_at_5": 1,
+        "recall_at_10": 1,
+        "mrr_at_10": 1,
+        "ndcg_at_10": 0.8772153153380493,
+        "latency_ms": 26.043999998364598
+      }
+    },
+    {
+      "id": "hollow_shade",
+      "variants": 1,
+      "original": {
+        "recall_at_5": 1,
+        "recall_at_10": 1,
+        "mrr_at_10": 1,
+        "ndcg_at_10": 1,
+        "latency_ms": 29.223600000477745
+      },
+      "planned": {
+        "recall_at_5": 1,
+        "recall_at_10": 1,
+        "mrr_at_10": 1,
+        "ndcg_at_10": 1,
+        "latency_ms": 25.47680000134278
+      }
+    },
+    {
+      "id": "hades_titan_blood",
+      "variants": 1,
+      "planned": {
+        "recall_at_5": 1,
+        "recall_at_10": 1,
+        "mrr_at_10": 0.5,
+        "ndcg_at_10": 0.6309297535714575,
+        "latency_ms": 28.168599999844446
+      },
+      "original": {
+        "recall_at_5": 1,
+        "recall_at_10": 1,
+        "mrr_at_10": 0.5,
+        "ndcg_at_10": 0.6309297535714575,
+        "latency_ms": 27.032200001485762
+      }
+    },
+    {
+      "id": "hades_diamond",
+      "variants": 1,
+      "original": {
+        "recall_at_5": 0.5,
+        "recall_at_10": 1,
+        "mrr_at_10": 0.3333333333333333,
+        "ndcg_at_10": 0.5109559939712153,
+        "latency_ms": 26.494399999137386
+      },
+      "planned": {
+        "recall_at_5": 0.5,
+        "recall_at_10": 1,
+        "mrr_at_10": 0.3333333333333333,
+        "ndcg_at_10": 0.5109559939712153,
+        "latency_ms": 24.878700000044773
+      }
+    },
+    {
+      "id": "cs2_defuse",
+      "variants": 1,
+      "planned": {
+        "recall_at_5": 1,
+        "recall_at_10": 1,
+        "mrr_at_10": 1,
+        "ndcg_at_10": 1,
+        "latency_ms": 22.08009999958449
+      },
+      "original": {
+        "recall_at_5": 1,
+        "recall_at_10": 1,
+        "mrr_at_10": 1,
+        "ndcg_at_10": 1,
+        "latency_ms": 20.57070000046224
+      }
+    },
+    {
+      "id": "cs2_bomb_timer",
+      "variants": 1,
+      "original": {
+        "recall_at_5": 1,
+        "recall_at_10": 1,
+        "mrr_at_10": 0.5,
+        "ndcg_at_10": 0.6309297535714575,
+        "latency_ms": 19.13559999957215
+      },
+      "planned": {
+        "recall_at_5": 1,
+        "recall_at_10": 1,
+        "mrr_at_10": 0.5,
+        "ndcg_at_10": 0.6309297535714575,
+        "latency_ms": 21.471199999723467
+      }
+    },
+    {
+      "id": "ac3_protagonist",
+      "variants": 1,
+      "planned": {
+        "recall_at_5": 1,
+        "recall_at_10": 1,
+        "mrr_at_10": 1,
+        "ndcg_at_10": 1,
+        "latency_ms": 21.430999999211053
+      },
+      "original": {
+        "recall_at_5": 1,
+        "recall_at_10": 1,
+        "mrr_at_10": 1,
+        "ndcg_at_10": 1,
+        "latency_ms": 20.30930000000808
+      }
+    },
+    {
+      "id": "ac3_original_typo",
+      "variants": 1,
+      "original": {
+        "recall_at_5": 1,
+        "recall_at_10": 1,
+        "mrr_at_10": 1,
+        "ndcg_at_10": 1,
+        "latency_ms": 18.21860000018205
+      },
+      "planned": {
+        "recall_at_5": 1,
+        "recall_at_10": 1,
+        "mrr_at_10": 1,
+        "ndcg_at_10": 1,
+        "latency_ms": 18.859100000554463
+      }
+    }
+  ]
+}

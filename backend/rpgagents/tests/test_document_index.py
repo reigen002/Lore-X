@@ -49,6 +49,51 @@ class DocumentIndexTests(unittest.TestCase):
         self.collection = self.client.create_collection("game_fixture", embedding_function=self.embedding)
         self.index = self.module.DocumentIndex(self.path, self.collection, "Test Game")
 
+    def test_bm25_snapshot_reused_across_instances_and_invalidated_by_pending_changes(self):
+        from rpgagents.tools.retrieval import HybridRetriever
+        from rpgagents.tools.hybrid_retrieval import _bm25
+
+        def search(index, query):
+            return HybridRetriever(self.collection, index.records, snapshot_key=index.snapshot_key).search(query, "bm25")
+
+        self.index.upsert("guide", "Silver key", {"title": "Old chest"})
+        self.index.upsert("map", "Silver map and silver chest")
+        other = self.module.DocumentIndex(self.path, self.collection, "Test Game")
+        query = "silver chest"
+        baseline = [r["id"] for r in _bm25(query, self.index.records())]
+        first = search(self.index, query)
+        self.assertEqual([r["id"] for r in first], baseline)
+        first[0]["metadata"]["title"] = "Tampered"
+        with patch.object(other, "records", side_effect=AssertionError("rescanned SQLite")):
+            self.assertNotEqual(search(other, query)[0]["metadata"].get("title"), "Tampered")
+        self.index.upsert("guide", "Silver key", {"title": "Vault"})
+        self.assertEqual(search(other, "Vault")[0]["text"], "Silver key")
+        with patch.object(self.index, "_apply", side_effect=RuntimeError("offline")), self.assertRaises(RuntimeError):
+            self.index.upsert("guide", "Gold key")
+        self.assertEqual(search(other, "key"), [])
+        self.index.reconcile()
+        self.assertEqual(search(other, "key")[0]["text"], "Gold key")
+        self.index.delete("guide")
+        self.assertEqual(search(other, "key"), [])
+        self.path.unlink()
+        with self.assertRaises(sqlite3.DatabaseError):
+            search(other, query)
+
+    def test_writer_excludes_another_process(self):
+        import subprocess
+        import sys
+        with self.index._writes:
+            child = subprocess.run([sys.executable, "-c", """
+import sys
+from filelock import FileLock, Timeout
+try:
+    with FileLock(sys.argv[1], timeout=0.05):
+        sys.exit(1)
+except Timeout:
+    sys.exit(0)
+""", str(self.path) + ".lock"], timeout=10)
+        self.assertEqual(child.returncode, 0)
+
     def test_source_identity_survives_content_and_metadata_changes(self):
         identity = self.index.upsert("guide.txt", "Original fact.", {"title": "Guide"})
         self.assertEqual(identity, self.index.upsert(" guide.txt ", "Corrected fact."))

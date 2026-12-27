@@ -8,13 +8,20 @@ import logging
 import re
 import json
 from datetime import datetime, timezone
-from urllib.parse import urlparse
+from urllib.parse import urlparse, parse_qs, urljoin
+from pathlib import Path
+from rpgagents.tools.query_plan import classify_intent, normalize_query
+from rpgagents.tools.search_budget import remaining, SearchDeadline
+from rpgagents.tools.source_history import domain, SourceHistory
+
 from rpgagents.tools.evidence import (
     focused_question, matches_named_subject, matches_scope, missing_questions,
     passage_windows, question_parts,
 )
 
 logger = logging.getLogger(__name__)
+_catalog_path = Path(__file__).with_name("source_catalog.json")
+_CATALOG = json.loads(_catalog_path.read_text(encoding="utf-8")) if _catalog_path.exists() else {}
 
 # Trusted gaming guides and official game/publisher domains.
 ENGLISH_WIKI_DOMAINS = [
@@ -58,8 +65,21 @@ TIME_SENSITIVE_TERMS = (
 
 
 def normalize_search_query(query: str) -> str:
-    """Correct the observed temporal typo without rewriting item names."""
-    return re.sub(r"\blatset\b", "latest", query, flags=re.IGNORECASE)
+    return "\n".join(normalize_query(line) for line in query.splitlines())
+
+
+def _destination(url: str) -> str:
+    """Accept direct web URLs, or an explicit destination on a known search wrapper."""
+    try:
+        parsed = urlparse(url)
+        host = (parsed.hostname or "").lower()
+        if host in {"duckduckgo.com", "www.duckduckgo.com", "html.duckduckgo.com"} and parsed.path == "/l/":
+            url = parse_qs(parsed.query).get("uddg", [""])[0]
+        elif host in {"www.google.com", "google.com"} and parsed.path == "/url":
+            url = parse_qs(parsed.query).get("q", [""])[0]
+        return url if domain(url) and not is_blocked_source(url) else ""
+    except ValueError:
+        return ""
 
 
 def is_time_sensitive_query(query: str) -> bool:
@@ -95,7 +115,12 @@ def is_boosting_service_title(title: str) -> bool:
 
 
 def is_blocked_source(url: str) -> bool:
-    host = (urlparse(url).hostname or "").lower()
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower().rstrip(".")
+    # Opaque search redirects have session-specific IDs. They are neither
+    # stable source identities nor proof that the destination is allowed.
+    if (host == "google.com" or host.endswith(".google.com")) and parsed.path.rstrip("/") in ("/goto", "/url"):
+        return True
     return any(host == domain or host.endswith("." + domain) for domain in BLOCKED_DOMAINS)
 
 
@@ -109,13 +134,20 @@ def is_trusted_source(url: str) -> bool:
 def is_relevant_source(url: str, game_name: str, text: str) -> bool:
     if is_blocked_source(url):
         return False
+    compact_game = re.sub(r"[\s_-]+", "", game_name.lower())
+    # A title or wiki identifier naming a longer, distinct edition takes precedence.
+    parts = urlparse(url)
+    identity = re.sub(r"[^a-z0-9]", "", f"{parts.hostname} {parts.path} {text.partition(chr(10))[0]}".lower())
+    for name, info in _CATALOG.items():
+        if name != compact_game and name.startswith(compact_game) and compact_game:
+            if any(alias in identity for alias in (name, *info.get("aliases", []))):
+                return False
     if is_trusted_source(url):
         return True
     game_terms = {t for t in re.findall(r"[a-z0-9]+", game_name.lower()) if len(t) > 2 and t not in SEARCH_STOPWORDS}
     if game_terms and all(re.search(rf"\b{re.escape(t)}\b", text.lower()) for t in game_terms):
         return True
     # Users also enter joined names such as rocketleague; publishers use spaces.
-    compact_game = re.sub(r"[\s_-]+", "", game_name.lower())
     spaced_pattern = r"\b" + r"[\s_-]*".join(re.escape(c) for c in compact_game) + r"\b"
     return len(compact_game) > 3 and bool(re.search(spaced_pattern, text, re.IGNORECASE))
 
@@ -147,7 +179,19 @@ class WebSearchTool(BaseTool):
 
     _timeout: int = PrivateAttr(default=10)
     _max_results: int = PrivateAttr(default=10)
+    _history: SourceHistory | None = PrivateAttr(default=None)
+    _variant: str | None = PrivateAttr(default=None)
     _max_content_length: int = PrivateAttr(default=12000)
+    _discovery_failed: bool = PrivateAttr(default=False)
+    _discovery_succeeded: bool = PrivateAttr(default=False)
+
+    def configure(self, history, variant=None):
+        self._history = history
+        self._variant = variant
+
+    @property
+    def unavailable(self):
+        return self._discovery_failed and not self._discovery_succeeded
 
     _FRESHNESS_EVIDENCE = (
         "patch",
@@ -197,10 +241,11 @@ class WebSearchTool(BaseTool):
         game_name: str | None = None,
     ) -> list[dict]:
         """Keep only results that contain terms identifying the requested topic."""
-        scored = [
-            (self._relevance_score(result, query), result)
-            for result in results
-        ]
+        scored = []
+        for result in results:
+            href = _destination(result.get("href", ""))
+            if href:
+                scored.append((self._relevance_score(result, query), dict(result, href=href)))
         minimum_score = 1
         relevant = [(score, result) for score, result in scored if score >= minimum_score]
         relevant = [(score, result) for score, result in relevant if matches_scope(
@@ -226,7 +271,9 @@ class WebSearchTool(BaseTool):
             is_item_discovery_query(query) and has_item_reward_evidence(
                 item[1].get('title', '')
             ),
-            is_trusted_source(item[1].get("href", "")), item[0],
+            item[0],
+            self._history.scores.get(domain(item[1]["href"]), 0) if self._history else 0,
+            is_trusted_source(item[1].get("href", "")),
             freshness_query and self._is_freshness_result(item[1]),
         ), reverse=True)
         return [result for _, result in relevant]
@@ -285,13 +332,15 @@ class WebSearchTool(BaseTool):
                     "hl": "en",
                     "lr": "lang_en"  # Language restrict to English
                 },
-                timeout=self._timeout
+                timeout=remaining(self._timeout)
             )
+            if getattr(response, "status_code", 200) != 200:
+                raise RuntimeError("Search returned a non-success status")
             data = response.json()
 
             results = []
             for item in data.get("organic", []):
-                url = item.get("link", "")
+                url = _destination(item.get("link", ""))
                 # Skip blocked domains
                 if is_blocked_source(url):
                     continue
@@ -300,9 +349,13 @@ class WebSearchTool(BaseTool):
                     "href": url,
                     "body": item.get("snippet", "")
                 })
+            self._discovery_succeeded = True
             return results[:self._max_results]
+        except SearchDeadline:
+            raise
         except Exception as e:
-            logger.warning(f"Serper API failed: {e}")
+            self._discovery_failed = True
+            logger.warning("Serper API failed: %s", type(e).__name__)
             return []
 
     def _search_with_duckduckgo(self, search_query: str) -> list:
@@ -314,7 +367,7 @@ class WebSearchTool(BaseTool):
             except ImportError:
                 from duckduckgo_search import DDGS
 
-            ddgs = DDGS()
+            ddgs = DDGS(timeout=remaining(self._timeout))
             results = list(ddgs.text(
                 search_query,
                 max_results=self._max_results,
@@ -322,6 +375,7 @@ class WebSearchTool(BaseTool):
                 safesearch='moderate'
             ))
 
+            self._discovery_succeeded = True
             if not results:
                 # Try alternative: direct HTML scraping
                 return self._search_duckduckgo_html(search_query)
@@ -339,8 +393,11 @@ class WebSearchTool(BaseTool):
                     continue
                 filtered.append(r)
             return filtered
+        except SearchDeadline:
+            raise
         except Exception as e:
-            logger.warning(f"DuckDuckGo search failed: {e}")
+            self._discovery_failed = True
+            logger.warning("DuckDuckGo search failed: %s", type(e).__name__)
             return self._search_duckduckgo_html(search_query)
 
     def _search_duckduckgo_html(self, search_query: str) -> list:
@@ -349,23 +406,29 @@ class WebSearchTool(BaseTool):
             url = f"https://html.duckduckgo.com/html/?q={requests.utils.quote(search_query)}"
             response = requests.get(url, headers={
                 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
-            }, timeout=10)
+            }, timeout=remaining(self._timeout))
+            if getattr(response, "status_code", 200) != 200:
+                raise RuntimeError("Search returned a non-success status")
             soup = BeautifulSoup(response.text, 'html.parser')
             results = []
             for result in soup.select('.result')[:self._max_results]:
                 title_el = result.select_one('.result__title a')
                 snippet_el = result.select_one('.result__snippet')
                 if title_el:
-                    href = title_el.get('href', '')
+                    href = _destination(urljoin(url, title_el.get('href', '')))
                     if is_blocked_source(href):
                         continue
                     title = title_el.get_text(strip=True)
                     body = snippet_el.get_text(strip=True) if snippet_el else ''
                     if self._is_english_content(title):
                         results.append({'title': title, 'href': href, 'body': body})
+            self._discovery_succeeded = True
             return results
+        except SearchDeadline:
+            raise
         except Exception as e:
-            logger.warning(f"DuckDuckGo HTML fallback failed: {e}")
+            self._discovery_failed = True
+            logger.warning("DuckDuckGo HTML fallback failed: %s", type(e).__name__)
             return []
 
     def _clean_text(self, text: str) -> str:
@@ -533,46 +596,91 @@ class WebSearchTool(BaseTool):
                 lines.append(' | '.join(values))
         return lines
 
+    def _directory_guide(self, base: str, game_name: str, query: str) -> dict | None:
+        """Optional direct discovery from a same-origin, link-based guide directory."""
+        def read(url):
+            response = requests.get(url, timeout=remaining(5), allow_redirects=False)
+            if response.status_code == 200:
+                return BeautifulSoup(response.content, "html.parser")
+            return None
+
+        try:
+            directory = read(base)
+            if not directory:
+                return None
+            words = " ".join(re.findall(r"[a-z0-9]+", query.lower()))
+            prefix = urlparse(base).path.rstrip("/") + "/"
+            paths = {a["href"] for a in directory.select("a[href]")[:500]
+                     if re.fullmatch(re.escape(prefix) + r"[a-z0-9]+(?:-[a-z0-9]+)*", a["href"])}
+            matches = [path for path in paths
+                       if re.search(r"\b" + path.rsplit("/", 1)[1].replace("-", " ") + r"s?\b", words)]
+            if len(matches) != 1:
+                return None
+            url = urljoin(base, matches[0])
+            article = read(url)
+            if not article or not article.title:
+                return None
+            title = article.title.get_text(" ", strip=True)
+            dates = self._extract_page_dates(article)
+            content = self._extract_wiki_content(article, url, query)
+            if (len(content) <= 50 or not self._is_english_content(content)
+                    or not is_relevant_source(url, game_name, f"{title}\n{content}")
+                    or not matches_scope(query, title, url, content)):
+                return None
+            return {"title": title, "href": url, "content": content, "content_kind": "page",
+                    "retrieved_at": datetime.now(timezone.utc).isoformat(), **dates}
+        except (requests.RequestException, ValueError) as error:
+            logger.info("Guide directory unavailable: %s", type(error).__name__)
+            return None
+
     def search(self, game_name: str, query: str) -> list[dict]:
-        """
-        Perform the web search and return raw results suitable for indexing.
-        Returns a list of dicts with keys: 'title', 'href', 'content'.
-        """
+        """Search within the same bounded budget for all titles."""
+        self._discovery_failed = self._discovery_succeeded = False
         try:
             query = normalize_search_query(query)
-            # Build search queries - prioritize game-specific wikis first
-            game_lower = game_name.lower().replace(' ', '')
-            freshness_query = self._is_freshness_query(query)
+            question, _, missing = query.partition("\nSpecifically find evidence for: ")
+            intent = classify_intent(question)
+            freshness_query = self._is_freshness_query(question)
+            hints = {}
+            if os.getenv("LORE_X_SOURCE_HINTS", "1") == "1":
+                hints = _CATALOG.get(re.sub(r"[\s_-]+", "", game_name.lower()), {})
+            if (hints.get("directory") and not freshness_query and not missing and intent == "procedure"
+                    and len(question_parts(question)) == 1):
+                guide = self._directory_guide(hints["directory"], game_name, question)
+                if guide:
+                    self._discovery_succeeded = True
+                    return [guide]
 
-            # Game-specific wiki searches
             if freshness_query:
-                search_text = " ".join(word for word in query.split() if word.lower() not in SEARCH_STOPWORDS)
+                terms = " ".join(w for w in question.split() if w.lower() not in SEARCH_STOPWORDS)
                 search_queries = [
-                    f"{game_name} {search_text}",
-                    f"{game_name} {search_text} unlock obtain" if is_item_discovery_query(query)
-                    else f"{game_name} {search_text} latest update season",
-                    f"{game_name} {search_text} wiki",
+                    f"{game_name} {terms}",
+                    f"{game_name} {terms} unlock obtain" if is_item_discovery_query(question)
+                    else f"{game_name} {terms} latest update season",
+                    f"{game_name} {terms} wiki",
                 ]
             else:
+                suffix = {"procedure":"step by step tutorial", "strategy":"strategy guide",
+                          "location":"location guide", "recommendation":"comparison guide",
+                          "identification":"wiki", "temporal":"patch notes"}.get(intent, "guide")
                 search_queries = [
-                    f"{game_name} {query} wiki",
-                    *[f"{game_name} {focused_question(query, part)}" for part in question_parts(query)[1:]],
-                    f"{game_name} {query} official wiki",
-                    f"{game_name} {query} guide walkthrough",
+                    f"{game_name} {question} {suffix}",
+                    *[f"{game_name} {focused_question(question, part)}" for part in question_parts(question)[1:3]],
+                    f"{game_name} {self._variant or question}",
+                    f"{game_name} {question} official wiki",
                 ]
-
-            # Add game-specific fandom site if known
-            if "hollow" in game_lower:
-                search_queries.insert(0, f"site:hollowknight.wiki {query}")
-            elif "elden" in game_lower:
-                search_queries.insert(0, f"site:eldenring.wiki.fextralife.com {query}")
-            elif "dark souls" in game_lower or "darksouls" in game_lower:
-                search_queries.insert(0, f"site:darksouls.fandom.com {query}")
-
+                site = (self._history.preferred_domain if self._history else None) or hints.get("site")
+                if site:
+                    search_queries.insert(1, f"site:{site} {question}")
+            if missing:
+                search_queries.insert(0, f"{game_name} {missing[:240]} {question[:240]}")
+            search_queries = list(dict.fromkeys(search_queries))[:4]
+            query = question
             all_results = []
 
             # Try each search query
             for search_index, sq in enumerate(search_queries):
+                remaining(self._timeout)
                 if is_item_discovery_query(query) and search_index == len(search_queries) - 1:
                     explicit_season = re.search(r"\bseason\s+(\d+)\b", query, re.IGNORECASE)
                     seasons = [
@@ -627,7 +735,7 @@ class WebSearchTool(BaseTool):
 
             # If still no results, try a broader search without site restrictions
             if not all_results:
-                broad_query = f"{game_name} {query} english wiki guide"
+                broad_query = f"{game_name} {query} english guide"
                 results = self._search_with_duckduckgo(broad_query)
                 if results:
                     filtered = [r for r in results if self._is_english_content(r.get('title', '')) and self._is_english_content(r.get('body', ''))]
@@ -664,7 +772,8 @@ class WebSearchTool(BaseTool):
                 try:
                     response = requests.get(
                         url,
-                        timeout=self._timeout,
+                        timeout=remaining(self._timeout),
+                        allow_redirects=False,
                         headers={
                             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
                             'Accept-Language': 'en-US,en;q=0.9',
@@ -682,14 +791,18 @@ class WebSearchTool(BaseTool):
                                 content = snippet + "\n" + content
                                 content_kind = "page_and_snippet"
                         elif not self._is_english_content(extracted):
-                            logger.warning(f"Skipping non-English content from {url}")
+                            logger.info("Skipping unreadable page content")
                             # Keep snippet if extraction failed/rejected but snippet is okay
                             if not self._is_english_content(snippet):
                                 continue
                     else:
-                        logger.info("Page fetch returned HTTP %s; using search snippet: %s", response.status_code, url)
+                        logger.info("Page fetch returned HTTP %s", response.status_code)
+                except SearchDeadline:
+                    raise
                 except Exception as e:
-                    logger.warning(f"Failed to fetch {url}: {e}")
+                    logger.warning("Page fetch failed: %s", type(e).__name__)
+                if self._history and content_kind == "snippet":
+                    self._history.observe(url, "failure")
 
                 topic_present = any(
                     re.search(rf"\b{re.escape(term)}s?\b", content.lower())
@@ -721,13 +834,18 @@ class WebSearchTool(BaseTool):
                 ), reverse=True)
             return processed_results
 
+        except SearchDeadline:
+            raise
         except Exception as e:
-            logger.error(f"Web search error: {e}")
+            self._discovery_failed, self._discovery_succeeded = True, False
+            logger.error("Web search error: %s", type(e).__name__)
             return []
 
     def _run(self, game_name: str, query: str) -> str:
         """Search web for game information dynamically"""
         results = self.search(game_name, query)
+        if self.unavailable:
+            return "Search temporarily unavailable. Please try again later."
         
         if not results:
              return f"No English results found for '{game_name} {query}'. Please try rephrasing your query or check spelling."

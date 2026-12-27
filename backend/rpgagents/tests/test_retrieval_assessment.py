@@ -14,6 +14,57 @@ def supported(passages, needs_current=False):
 
 
 class RetrievalAssessmentTests(unittest.TestCase):
+    def test_corrective_round_keeps_earlier_supported_evidence_within_candidate_budget(self):
+        self.client.list_collections.return_value = []
+        altar = "The finished blade is crafted at an Altar."
+        wrong = "Ingredient swords require an anvil and furnace."
+        assessed_pools = []
+
+        def assess(game, query, passages, **kwargs):
+            assessed_pools.append(passages)
+            correct = next((p for p in passages if altar in p.text), None)
+            selected = correct or passages[0]
+            requirements = [{"question": "Where is the finished blade crafted?", "status": "supported",
+                "evidence": [{"passage_id": selected.id, "quote": selected.text}]}]
+            if len(assessed_pools) == 1:
+                requirements.append({"question": "Which ingredient swords are needed?", "status": "missing", "evidence": []})
+            return validate_assessment({"fully_answers": len(assessed_pools) > 1,
+                "current_status_supported": False, "requirements": requirements}, passages)
+
+        new_docs = [{"href": f"ingredient-{i}.txt", "content": f"Ingredient guide {i}. {wrong}"} for i in range(25)]
+        with patch("rpgagents.tools.game_search_tool.assess_evidence", side_effect=assess), patch.object(
+            WebSearchTool, "search", side_effect=[[{"href": "recipe.txt", "content": altar}], new_docs]
+        ), patch.object(GameSearchTool, "index_documents"), patch.dict("os.environ", {"RETRIEVAL_RERANK": "1"}):
+            result = self.tool.search("test game", "Which swords are needed and where is the blade crafted?")
+        self.assertIn(altar, result.answer())
+        self.assertNotIn(wrong, result.answer())
+        self.assertTrue(any(altar in p.text for p in assessed_pools[-1]))
+        self.assertLessEqual(len(assessed_pools[-1]), 12)
+        self.assertLessEqual(sum(len(p.text) for p in assessed_pools[-1]), 12000)
+
+    def test_retained_support_does_not_override_a_refreshed_source(self):
+        self.client.list_collections.return_value = []
+        old = "The crystal costs 15 shards."
+        new = "The crystal now costs 20 shards."
+        pools = []
+
+        def assess(game, query, passages, **kwargs):
+            pools.append(passages)
+            requirements = [{"question": "What does the crystal cost?", "status": "supported",
+                "evidence": [{"passage_id": passages[0].id, "quote": passages[0].text}]}]
+            if len(pools) == 1:
+                requirements.append({"question": "Where is the crystal sold?", "status": "missing", "evidence": []})
+            return validate_assessment({"fully_answers": len(pools) > 1, "current_status_supported": False,
+                                        "requirements": requirements}, passages)
+
+        with patch("rpgagents.tools.game_search_tool.assess_evidence", side_effect=assess), patch.object(
+            WebSearchTool, "search", side_effect=[[{"href": "guide.txt", "content": old}], [{"href": "guide.txt", "content": new}]]
+        ), patch.object(GameSearchTool, "index_documents"):
+            result = self.tool.search("test game", "What does the crystal cost and where is it sold?")
+        self.assertIn(new, result.answer())
+        self.assertNotIn(old, result.answer())
+        self.assertFalse(any(old in p.text for p in pools[-1]))
+
     def setUp(self):
         self.tool = GameSearchTool.model_construct()
         self.client = MagicMock()

@@ -1,0 +1,7 @@
+{
+    "rocketleague": {"directory": "https://learnrl.com/mechanics"},
+    "rocketleaguesideswipe": {"aliases": ["rlsideswipe", "sideswipe"]},
+    "hollowknight": {"site": "hollowknight.wiki"},
+    "eldenring": {"site": "eldenring.wiki.fextralife.com"},
+    "darksouls": {"site": "darksouls.fandom.com"}
+}

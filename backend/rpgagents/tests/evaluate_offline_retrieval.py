@@ -249,7 +249,7 @@ def worker(args):
         reranker_first_call = time.perf_counter() - began
     config = RetrievalConfig(rerank=args.worker == "hybrid_rerank")
     retrievers = {game: HybridRetriever(collections[game], indexes[game].records, config=config,
-                                        reranker=reranker) for game in games}
+                                        reranker=reranker, snapshot_key=indexes[game].snapshot_key) for game in games}
     open_seconds = time.perf_counter() - started
 
     def search(query):

@@ -5,6 +5,13 @@ from datetime import datetime, timedelta, timezone
 import chromadb
 import os
 import logging
+import time
+from rpgagents.tools.query_plan import plan_query
+from rpgagents.tools.search_budget import search_budget, remaining
+from rpgagents.tools.search_pipeline import (
+    SearchTrace, admit_results, combine_evidence, evidence_identity, retrieve_variants,
+)
+from rpgagents.tools.source_history import SourceHistory
 import re
 from functools import lru_cache
 from hashlib import sha256
@@ -12,7 +19,7 @@ from pathlib import Path
 from typing import ClassVar
 
 from rpgagents.chroma_path import get_chroma_db_path, get_document_registry_path
-from rpgagents.tools.document_index import canonical_source, normalize_game_id
+from rpgagents.tools.document_index import normalize_game_id
 from rpgagents.input_validation import RequiredText
 from rpgagents.tools.evidence import (
     matches_named_subject, matches_scope, passage_windows,
@@ -171,7 +178,7 @@ class GameSearchTool(BaseTool):
         if not assessment.complete:
             return []
         result = RetrievalResult(game_name, query, "cache", assessment)
-        return [f"{quote}\n   — Source: {p.source}" for quote, p in result._supported_quotes()]
+        return [f"{quote}\n   — Source: {p.source}" for quote, p in result.supported_quotes()]
 
     def _candidate_passages(self, game_name: str, query: str, results: dict, *, cached: bool) -> list[EvidencePassage]:
         """Keep a bounded, diverse evidence pool; relevance alone never authorizes reuse."""
@@ -196,8 +203,10 @@ class GameSearchTool(BaseTool):
                 continue
             if not matches_scope(query, meta.get("title", ""), source, doc):
                 continue
+            if cached and meta.get("content_kind") in {"snippet", "page_and_snippet"}:
+                continue
             if cached and fresh_query and not self._cache_is_current(meta):
-                logger.info("Refreshing expired, invalid, or unverified source: %s", source)
+                logger.info("Refreshing expired, invalid, or unverified source")
                 continue
             if requested_item and not re.search(rf"\b{re.escape(requested_item)}\b", passage, re.IGNORECASE):
                 continue
@@ -210,11 +219,17 @@ class GameSearchTool(BaseTool):
                 continue
             context_limit = 3000 if results.get("retrieval", {}).get("expanded") else 1000
             for window in passage_windows(doc, limit=context_limit):
+                # The index can contain a heading by itself (e.g. a video
+                # embed). A full-page extraction omits these empty sections.
+                if meta.get("content_kind") == "page" and re.fullmatch(r"#{1,6}[ \t]+[^\n]+", window):
+                    continue
                 if not matches_named_subject(query, window):
                     continue
                 passage_id = sha256(f"{source}\n{window}".encode("utf-8")).hexdigest()[:24]
                 candidates.append(EvidencePassage(passage_id, window, source, meta.get("title", ""), dict(meta)))
         candidates = list({p.id: p for p in candidates}.values())
+        preferred = set(results.get("retrieval", {}).get("preferred_passage_ids", []))
+        candidates.sort(key=lambda p: p.id not in preferred)
         if fresh_query and not requested_season:
             seasons = [int(p.metadata['season']) for p in candidates if str(p.metadata.get('season', '')).isdigit()]
             if seasons:
@@ -222,7 +237,7 @@ class GameSearchTool(BaseTool):
                               or int(p.metadata['season']) == max(seasons)]
         if not candidates:
             return []
-        rerank = os.getenv("RETRIEVAL_RERANK", "1")
+        rerank = os.getenv("RETRIEVAL_RERANK", "0")
         if rerank not in ("0", "1"):
             raise ValueError("RETRIEVAL_RERANK must be 0 or 1")
         if rerank == "1":
@@ -240,8 +255,12 @@ class GameSearchTool(BaseTool):
                 if cached and not results.get("retrieval", {}).get("managed"):
                     return []
                 # Managed/fresh evidence still undergoes source validation and assessment.
-        selected = []
-        sources = set()
+        # Previously cited facts must survive both the rerank shortlist and the
+        # final assessment budget. They still pass every scope/source gate and
+        # are reassessed alongside new evidence, including contradictions.
+        candidates.sort(key=lambda p: p.id not in preferred)
+        selected = [p for p in candidates if p.id in preferred]
+        sources = {p.source for p in selected}
         for passage in candidates:
             if passage.source not in sources:
                 selected.append(passage)
@@ -256,9 +275,16 @@ class GameSearchTool(BaseTool):
                 continue
             bounded.append(passage)
             characters += len(passage.text)
+        # Ranking determines inclusion. When all evidence comes from one
+        # indexed page, present its instructions in the author's order.
+        if (cached and len({p.source for p in bounded}) == 1
+                and all(p.metadata.get("content_kind") == "page"
+                        and type(p.metadata.get("chunk_index")) is int for p in bounded)):
+            bounded.sort(key=lambda p: p.metadata["chunk_index"])
         results.setdefault("retrieval", {})["assessment_budget"] = {
             "character_limit": self._ASSESSMENT_CHAR_BUDGET, "selected_characters": characters,
             "selected_passages": len(bounded), "omitted_passages": len(candidates) - len(bounded),
+            "preserved_passage_ids": [p.id for p in bounded if p.id in preferred],
         }
         return bounded
 
@@ -297,156 +323,198 @@ class GameSearchTool(BaseTool):
         return f"{query}\nSpecifically find evidence for: {missing[0]}" if missing else None
 
     def search(self, game_name: str, query: str) -> RetrievalResult:
-        """Assess cache, then use bounded web rounds for explicit missing evidence."""
-        needs_current = self._needs_current_status(query)
-        cached_passages = []
-        assessment = EvidenceAssessment([], needs_current=needs_current)
+        """Keep the authoritative question independent of all discovery hints."""
+        trace = SearchTrace()
         try:
-            retrieval_mode = os.getenv("RETRIEVAL_MODE", "hybrid")
-            parent_setting = os.getenv("RETRIEVAL_PARENT_CONTEXT", "1")
-            if retrieval_mode not in ("dense", "vector", "bm25", "hybrid") or parent_setting not in ("0", "1"):
-                raise ValueError("Invalid retrieval mode or parent-context setting")
-            expand_context = parent_setting == "1"
-            max_web_rounds = int(os.getenv("RETRIEVAL_MAX_WEB_ROUNDS", "2"))
-            if max_web_rounds not in (1, 2):
-                raise ValueError("RETRIEVAL_MAX_WEB_ROUNDS must be 1 or 2")
-            discovery = {}
-            web_rounds = []
+            with search_budget():
+                result = self._search(game_name, query, trace)
+        except Exception as exc:
+            logger.error("Retrieval unavailable: %s", type(exc).__name__)
+            result = RetrievalResult(game_name, query, "none", EvidenceAssessment([],
+                needs_current=self._needs_current_status(query), error=type(exc).__name__,
+                diagnostics={"stage":"retrieval", "error_class":type(exc).__name__}))
+        trace.finish(result, logger)
+        return result
 
-            def attach_trace():
-                assessment.diagnostics = {**(getattr(assessment, "diagnostics", None) or {}),
-                                          "retrieval": discovery, "web_rounds": list(web_rounds)}
-            # Normalize to get game_id
-            game_id = game_name
-            normalized_game_id = normalize_game_id(game_id)
-            
-            # 0. AUTO-INGEST LOCAL FILES
-            # Check if there are any new local files to ingest before searching
-            self._ingest_local_files(normalized_game_id)
-            
-            collection_name = f"game_{normalized_game_id}"
+    def _retrieve(self, game_id, plan, mode, expand, trace):
+        """Read the latest registry generation on every pass, including after publishing."""
+        remaining(1)
+        started = time.monotonic()
+        name = "game_" + game_id
+        exists = name in {c.name for c in self._chroma_client.list_collections()}
+        index = None
+        if self._registry_path and (Path(self._registry_path).exists()
+                                   or Path(self._registry_path + ".initialized").exists()):
+            index = self._document_index(game_id)
+        managed = index is not None and index.has_documents()
+        if not exists and not managed:
+            trace.data["retrievals"].append({"candidates":0, "mode":mode, "ms":round((time.monotonic()-started)*1000)})
+            return None
+        collection = self._get_collection(name)
+        rank_constant = int(os.getenv("RETRIEVAL_RRF_K", "60"))
+        limit = int(os.getenv("RETRIEVAL_FUSED_LIMIT", "40"))
+        if managed:
+            from rpgagents.tools.retrieval import HybridRetriever, RetrievalConfig
+            config = RetrievalConfig(dense_limit=int(os.getenv("RETRIEVAL_VECTOR_LIMIT", "30")),
+                lexical_limit=int(os.getenv("RETRIEVAL_LEXICAL_LIMIT", "30")), fused_limit=limit,
+                result_limit=limit, rrf_k=rank_constant, rerank=False)
+            generation = index.snapshot_key()
 
-            # Check if collection exists
-            existing_collections = [c.name for c in self._chroma_client.list_collections()]
-            
-            # Both discovery channels read the same collection and source records.
-            def perform_search(coll_name):
-                collection = self._get_collection(coll_name)
-                if self._registry_path and (Path(self._registry_path).exists()
-                                           or Path(self._registry_path + ".initialized").exists()):
-                    index = self._document_index(normalized_game_id)
-                    if index.has_documents():
-                        from rpgagents.tools.retrieval import HybridRetriever, RetrievalConfig
-                        fused_limit = int(os.getenv("RETRIEVAL_FUSED_LIMIT", "40"))
-                        config = RetrievalConfig(
-                            dense_limit=int(os.getenv("RETRIEVAL_VECTOR_LIMIT", "30")),
-                            lexical_limit=int(os.getenv("RETRIEVAL_LEXICAL_LIMIT", "30")),
-                            fused_limit=fused_limit, result_limit=fused_limit,
-                            rrf_k=int(os.getenv("RETRIEVAL_RRF_K", "60")), rerank=False,
-                        )
-                        retriever = HybridRetriever(collection, index.records, config)
-                        rows = retriever.search(query, mode=retrieval_mode)
-                        return {"ids": [[row["id"] for row in rows]],
-                            "documents": [[row["text"] for row in rows]],
-                            "metadatas": [[row["metadata"] for row in rows]],
-                            "distances": [[row.get("distance") for row in rows]],
-                            "retrieval": {**retriever.last_diagnostics, "managed": True, "expanded": False}}
-                legacy = hybrid_candidates(
-                    collection, query, limit=self._CACHE_CANDIDATES,
-                    mode=retrieval_mode, expand=expand_context,
-                    rrf_k=float(os.getenv("RETRIEVAL_RRF_K", "60")),
-                )
-                legacy.setdefault("retrieval", {}).update(managed=False, lifecycle="legacy_unmanaged")
-                return legacy
+            def lookup(text):
+                retriever = HybridRetriever(collection, index.records, config, snapshot_key=index.snapshot_key)
+                rows = retriever.search(text, mode=mode)
+                return {"ids":[[r["id"] for r in rows]], "documents":[[r["text"] for r in rows]],
+                        "metadatas":[[r["metadata"] for r in rows]], "distances":[[r.get("distance") for r in rows]],
+                        "retrieval":dict(retriever.last_diagnostics, managed=True, expanded=False)}
+        else:
+            def lookup(text):
+                data = hybrid_candidates(collection, text, limit=self._CACHE_CANDIDATES,
+                                         mode=mode, expand=expand, rrf_k=rank_constant)
+                data.setdefault("retrieval", {}).update(managed=False, lifecycle="legacy_unmanaged")
+                return data
+        results = retrieve_variants(lookup, plan.variants, rank_constant, limit)
+        if managed and generation != index.snapshot_key():
+            raise RuntimeError("Document generation changed during retrieval")
+        info = results["retrieval"]
+        trace.data["retrievals"].append({
+            "mode": mode, "managed": managed, "candidates": len(results["documents"][0]),
+            "variant_failed": bool(info.get("variant_error")),
+            "dense_failed": bool(info.get("dense_error") or info.get("variant_retrieval", {}).get("dense_error")),
+            "ms": round((time.monotonic() - started) * 1000),
+        })
+        return results
 
-            managed_namespace = False
-            if self._registry_path and (Path(self._registry_path).exists()
-                                       or Path(self._registry_path + ".initialized").exists()):
-                managed_namespace = self._document_index(normalized_game_id).has_documents()
-            if collection_name in existing_collections or managed_namespace:
-                results = perform_search(collection_name)
-                discovery = results.get("retrieval", {})
-                cached_passages = self._candidate_passages(game_name, query, results, cached=True)
-                assessment = assess_evidence(game_name, query, cached_passages, needs_current=needs_current)
-                attach_trace()
+    def _publish(self, game_id, rows, event):
+        """A write failure is observable, but fresh evidence can still be assessed."""
+        accepted = []
+        index = self._document_index(game_id) if self._registry_path and rows else None
+        for source, text, meta, durable in rows:
+            remaining(1)
+            if index and index.retired(source):
+                event["rejected"]["retired"] = event["rejected"].get("retired",0) + 1
+                continue
+            if durable:
+                try:
+                    if index:
+                        if not index.publish_page(source, text, meta):
+                            continue
+                    else:
+                        status = self.index_documents(game_id, [text], [source], [meta])
+                        if not isinstance(status, str) or not status.startswith("Indexed"):
+                            raise RuntimeError("Legacy indexing failed")
+                    event["indexed"] += 1
+                except Exception as exc:
+                    event["index_failures"] += 1
+                    logger.warning("Page write unverified: %s", type(exc).__name__)
+            else:
+                event["temporary"] += 1
+            accepted.append((source, text, meta))
+        return accepted
+
+    def _search(self, game, query, trace):
+        mode = os.getenv("RETRIEVAL_MODE", "hybrid")
+        parents = os.getenv("RETRIEVAL_PARENT_CONTEXT", "1")
+        rounds = int(os.getenv("RETRIEVAL_MAX_WEB_ROUNDS", "2"))
+        if mode not in ("dense","vector","bm25","hybrid") or parents not in ("0","1") or rounds not in (1,2):
+            raise ValueError("Invalid retrieval configuration")
+        plan = plan_query(game, query)
+        trace.planned(plan)
+        if plan.clarification:
+            return RetrievalResult(game, query, "none", EvidenceAssessment([], diagnostics={
+                "clarification": plan.clarification}))
+        game_id = normalize_game_id(game)
+        expand = parents == "1"
+        needs_current = self._needs_current_status(query)
+        self._ingest_local_files(game_id)
+        history = SourceHistory(game_id)
+        web_rounds = []
+        assessment = EvidenceAssessment([], needs_current=needs_current)
+        discovery = {}
+
+        def assess(passages):
+            remaining(1)
+            started = time.monotonic()
+            response = assess_evidence(game, query, passages, needs_current=needs_current)
+            trace.assessed(response, time.monotonic()-started)
+            return response
+
+        def finish(route):
+            assessment.diagnostics.update(retrieval=discovery, web_rounds=web_rounds)
+            result = RetrievalResult(game, query, route, assessment)
+            if assessment.complete:
+                for source in {p.source for _, p in result.supported_quotes()}:
+                    history.observe(source, "citation")
+            history.save()
+            return result
+
+        results = self._retrieve(game_id, plan, mode, expand, trace)
+        if results:
+            discovery = results["retrieval"]
+            cached = self._candidate_passages(game, query, results, cached=True)
+            if cached:
+                assessment = assess(cached)
                 if assessment.error:
-                    logger.info("Evidence assessment unavailable; stopping before web fallback")
-                    return RetrievalResult(game_name, query, "none", assessment)
+                    return finish("none")
                 if assessment.complete:
-                    logger.info("Returning complete assessed cache evidence")
-                    return RetrievalResult(game_name, query, "cache", assessment)
-                logger.info("Cached evidence is incomplete; checking web")
+                    return finish("cache")
 
-            # --- Fallback: No local docs or no results found ---
-            # Trigger web search
-            logger.info(f"Checking web for '{game_id}'...")
-            from rpgagents.tools.web_search_tool import WebSearchTool
-            web_tool = WebSearchTool()
-            
-            # Use the original game_id (which might be "Hollow Knight") for web search
-            search_query = query
-            query_lower = query.lower()
-            is_time_sensitive = any(
-                term in query_lower
-                for term in ("new ", "latest", "current", "recent", "upcoming")
+        from rpgagents.tools.web_search_tool import WebSearchTool
+        web = WebSearchTool()
+        alternative = plan.variants[-1] if plan.rewrite == "accepted" else plan.original
+        web.configure(history, alternative if alternative != plan.normalized else None)
+        search_query = self._correction_query(plan.normalized, assessment) or plan.normalized
+        seen = {}
+        for number in range(1, rounds + 1):
+            remaining(1)
+            event = {"round": number, "indexed": 0, "index_failures": 0, "temporary": 0, "reretrieved": False}
+            trace.data["web"].append(event)
+            started = time.monotonic()
+            results = web.search(game, search_query)
+            event.update(found=len(results), ms=round((time.monotonic() - started) * 1000))
+            detail = {"query": search_query, "sources": [r["href"] for r in results if r.get("href")]}
+            web_rounds.append(detail)
+            admitted = admit_results(results, game, plan, seen, event)
+            fresh = self._publish(game_id, admitted, event)
+            detail.update(event)
+            if not fresh:
+                event["stop"] = "unavailable" if web.unavailable else "no_new_evidence"
+                detail.update(event)
+                if web.unavailable and not RetrievalResult(game, query, "web", assessment).supported_quotes():
+                    assessment = EvidenceAssessment([], needs_current=needs_current, error="WebSearchUnavailable",
+                                                    diagnostics={"stage":"retrieval"})
+                break
+
+            updated = None
+            for source, _, meta in fresh:
+                if meta.get("content_kind") == "page":
+                    history.observe(source, "page")
+            if event["indexed"]:
+                updated = self._retrieve(game_id, plan, mode, expand, trace)
+                event["reretrieved"] = True
+                detail.update(event)
+                if updated:
+                    detail["retrieval"] = updated["retrieval"]
+            combined = combine_evidence(
+                game_id, fresh, updated, assessment, expand=expand,
+                current_filter=self._cache_is_current if self._is_freshness_query(query) else None,
             )
-            asks_about_weapon = any(
-                term in query_lower
-                for term in ("gun", "weapon", "rifle", "firearm")
-            )
-            if is_time_sensitive and asks_about_weapon:
-                search_query = f"latest {game_name} new weapon gun patch notes"
-                if game_name.lower().strip() == "valorant":
-                    search_query = (
-                        f"site:wiki.playvalorant.com {game_name} "
-                        f"new weapon {datetime.now().year}"
-                    )
-                logger.info(
-                    "Using a current weapon-news search query for time-sensitive request: "
-                    f"'{search_query}'"
-                )
-
-            passages = cached_passages
-            for round_index in range(max_web_rounds):
-                web_results = web_tool.search(game_id, search_query)
-                web_rounds.append({"round": round_index + 1, "query": search_query,
-                                   "sources": [r["href"] for r in web_results]})
-                if not web_results:
-                    break
-                docs_to_index = [r["content"] for r in web_results]
-                sources_to_index = [canonical_source(r["href"]) for r in web_results]
-                metadata_to_index = [
-                    {key: result[key] for key in ("title", "retrieved_at", "published_at", "updated_at", "season", "content_kind") if result.get(key)}
-                    for result in web_results
-                ]
-                logger.info("Indexing %s documents, web round %s", len(docs_to_index), round_index + 1)
-                self.index_documents(normalized_game_id, docs_to_index, sources_to_index, metadata_to_index)
-
-                # A refreshed URL replaces every older selected passage from that URL.
-                retained = [p for p in passages if canonical_source(p.source) not in sources_to_index]
-                documents = docs_to_index + [p.text for p in retained]
-                metadata = [dict(meta, source=source, game_id=normalized_game_id)
-                            for meta, source in zip(metadata_to_index, sources_to_index)] + [p.metadata for p in retained]
-                combined_results = {"documents": [documents], "distances": [[None] * len(documents)],
-                                    "metadatas": [metadata], "retrieval": {"expanded": expand_context}}
-                passages = self._candidate_passages(game_name, query, combined_results, cached=False)
-                web_rounds[-1]["selection"] = combined_results["retrieval"]
-                assessment = assess_evidence(game_name, query, passages, needs_current=needs_current)
-                attach_trace()
-                if assessment.error:
-                    return RetrievalResult(game_name, query, "none", assessment)
-                if assessment.complete:
-                    break
-                search_query = self._correction_query(query, assessment)
-                if not search_query:
-                    break
-            attach_trace()
-            return RetrievalResult(game_name, query, "web", assessment)
-
-        except Exception as e:
-            logger.error("Retrieval unavailable: %s", type(e).__name__)
-            return RetrievalResult(game_name, query, "none", EvidenceAssessment([], needs_current=needs_current,
-                error=type(e).__name__, diagnostics={"stage": "retrieval", "error_class": type(e).__name__}))
+            selected = self._candidate_passages(game, query, combined, cached=False)
+            detail["selection"] = combined["retrieval"]
+            if not selected:
+                assessment = EvidenceAssessment([], needs_current=needs_current)
+                break
+            if evidence_identity(selected) == evidence_identity(assessment.passages):
+                event["stop"] = detail["stop"] = "unchanged_passages"
+                break
+            assessment = assess(selected)
+            if assessment.error:
+                return finish("none")
+            if assessment.complete:
+                break
+            search_query = self._correction_query(plan.normalized, assessment)
+            if not search_query:
+                break
+        return finish("web")
 
     def _document_index(self, game_id: str):
         from rpgagents.tools.document_index import DocumentIndex
@@ -469,7 +537,9 @@ class GameSearchTool(BaseTool):
         import glob
         from itertools import islice
         
-        # Paths
+        # A game name must not select an arbitrary path or glob outside data/raw.
+        if game_id in {".", ".."} or re.search(r"[\\/:*?\[\]\x00]", game_id):
+            return
         project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
         raw_data_dir = os.path.join(project_root, 'data', 'raw', game_id)
         

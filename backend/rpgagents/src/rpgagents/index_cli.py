@@ -52,6 +52,7 @@ def main(argv=None):
     reconcile.add_argument('--max-documents', type=int, default=100)
     legacy = commands.add_parser('import-legacy', help='Explicitly import existing source chunks into the registry')
     legacy.add_argument('--max-documents', type=int, default=100)
+    legacy.add_argument('--dry-run', action='store_true', help='Count eligible sources without publishing documents')
     args = parser.parse_args(argv)
     try:
         # Validate bounded input before opening or mutating either index.
@@ -79,6 +80,7 @@ def main(argv=None):
                 raise ValueError('Legacy snapshot exceeds import bound; export smaller source groups first')
             data = index.collection.get(include=['documents', 'metadatas'])
             groups = {}
+            temporary = set()
             for key, text, metadata in zip(data['ids'], data['documents'], data['metadatas']):
                 if not metadata or not metadata.get('source'):
                     raise ValueError('Legacy source metadata is missing; manual source assignment required')
@@ -89,16 +91,25 @@ def main(argv=None):
                 # Managed rows are never inputs to legacy reconstruction.
                 if metadata.get('document_id') or index.has_source(source):
                     continue
+                if metadata.get('content_kind') in ('snippet', 'page_and_snippet'):
+                    temporary.add(source)
+                    continue
                 position = metadata.get('chunk_index')
                 if not isinstance(position, int):
                     suffix = re.search(r'_(\d+)$', key)
                     position = int(suffix.group(1)) if suffix else 0
                 groups.setdefault(source, []).append((position, key, text))
+            for source in temporary:
+                groups.pop(source, None)
             if len(groups) > args.max_documents:
                 raise ValueError('Legacy sources exceed max_documents')
             payload = [{'source': source, 'text': '\n\n'.join(item[2] for item in sorted(chunks))}
                        for source, chunks in sorted(groups.items())]
-            result = index.refresh(payload, max_documents=args.max_documents)
+            if args.dry_run:
+                result = {'dry_run': True, 'eligible_sources': len(payload)}
+            else:
+                result = index.refresh(payload, max_documents=args.max_documents, only_unknown=True)
+            result['skipped_temporary_sources'] = len(temporary)
             result['legacy_rows_preserved'] = count
         print(json.dumps(result, ensure_ascii=False))
         return int(bool(result.get('failed')))

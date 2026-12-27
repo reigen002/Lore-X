@@ -1,6 +1,7 @@
 """Lexical/dense rank fusion and bounded context over the same Chroma records."""
 from collections import Counter
 from hashlib import sha256
+from heapq import nsmallest
 import logging
 import math
 import re
@@ -50,26 +51,35 @@ def _rows(data, *, nested=False):
     return result
 
 
+class BM25Index:
+    """Positive-IDF BM25 with precomputed postings, k1=1.5 and b=0.75."""
+
+    def __init__(self, rows):
+        self.rows = list(rows)
+        self.postings = {}
+        lengths = []
+        for i, row in enumerate(self.rows):
+            counts = Counter(_tokens(f"{row['metadata'].get('title', '')}\n{row['text']}"))
+            lengths.append(sum(counts.values()))
+            for term, count in counts.items():
+                self.postings.setdefault(term, []).append((i, count))
+        average = sum(lengths) / len(lengths) if lengths else 0
+        for term, entries in self.postings.items():
+            idf = math.log1p((len(lengths) - len(entries) + 0.5) / (len(entries) + 0.5))
+            self.postings[term] = [(i, idf * count * 2.5 / (count + 1.5 * (0.25 + 0.75 * lengths[i] / average)))
+                                   for i, count in entries]
+
+    def search(self, query, limit):
+        scores = Counter()
+        for term in sorted(set(_tokens(query))):
+            for i, weight in self.postings.get(term, ()):
+                scores[i] += weight
+        top = nsmallest(limit, scores, key=lambda i: (-scores[i], self.rows[i]["id"]))
+        return [self.rows[i] for i in top]
+
+
 def _bm25(query, rows):
-    """Positive-IDF BM25, k1=1.5 and b=0.75; original text stays untouched."""
-    terms = set(_tokens(query))
-    counts = [Counter(_tokens(f"{r['metadata'].get('title', '')}\n{r['text']}")) for r in rows]
-    lengths = [sum(c.values()) for c in counts]
-    average = sum(lengths) / len(lengths) if lengths else 0
-    if not average or not terms:
-        return []
-    frequency = Counter(term for counts_row in counts for term in terms if term in counts_row)
-    ranked = []
-    for row, counts_row, length in zip(rows, counts, lengths):
-        score = 0.0
-        for term in terms:
-            count = counts_row[term]
-            if count:
-                idf = math.log1p((len(rows) - frequency[term] + 0.5) / (frequency[term] + 0.5))
-                score += idf * count * 2.5 / (count + 1.5 * (0.25 + 0.75 * length / average))
-        if score:
-            ranked.append((score, row))
-    return [r for _, r in sorted(ranked, key=lambda pair: (-pair[0], pair[1]["id"]))]
+    return BM25Index(rows).search(query, len(rows))
 
 
 def _position(row):

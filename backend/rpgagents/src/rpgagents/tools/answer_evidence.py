@@ -9,12 +9,14 @@ import logging
 import math
 import os
 import re
-from threading import Lock
 import time
 from typing import Literal
 import unicodedata
 
+from filelock import FileLock, Timeout
 from pydantic import BaseModel, ConfigDict
+from rpgagents.runtime import runtime_directory
+from rpgagents.tools.search_budget import remaining as time_left, SearchDeadline
 
 logger = logging.getLogger(__name__)
 ASSESSMENT_MODEL = "qwen/qwen3.8-27b"
@@ -36,15 +38,9 @@ class ProviderBusyError(RuntimeError):
 
 @dataclass
 class _ProviderBudget:
-    lock: object = field(default_factory=Lock)
     cooldown_until: float = 0.0
     headers: dict = field(default_factory=dict)
     error_class: str | None = None
-
-
-# ponytail: process-local budgets; use a shared limiter if multiple workers share quota.
-_provider_budgets = {}
-_provider_budgets_lock = Lock()
 
 
 def _duration_seconds(value: str) -> float | None:
@@ -109,27 +105,43 @@ def _record_provider_response(response, budget, diagnostics, *, error_class=None
 
 
 @contextmanager
-def _provider_slot(api_key, diagnostics):
-    key = (ASSESSMENT_MODEL, sha256((api_key or "").encode()).digest())
-    with _provider_budgets_lock:
-        budget = _provider_budgets.setdefault(key, _ProviderBudget())
+def _provider_slot(api_key, diagnostics, *, optional=False):
+    """Serialize calls per credential/model and persist only sanitized quota state."""
+    key = sha256((ASSESSMENT_MODEL + "\0" + (api_key or "")).encode()).hexdigest()
+    path = runtime_directory() / f"quota-{key}.json"
+    lock = FileLock(path.with_suffix(".lock"))
     started = time.monotonic()
-    if not budget.lock.acquire(timeout=PROVIDER_MAX_WAIT_SECONDS):
-        diagnostics["waited_seconds"] = time.monotonic() - started
-        raise ProviderBusyError()
+    max_wait = 0.0 if optional else time_left(PROVIDER_MAX_WAIT_SECONDS)
     try:
-        remaining = max(0.0, budget.cooldown_until - time.monotonic())
-        wait_budget = max(0.0, PROVIDER_MAX_WAIT_SECONDS - (time.monotonic() - started))
+        lock.acquire(timeout=max_wait)
+    except Timeout:
+        diagnostics["waited_seconds"] = time.monotonic() - started
+        raise ProviderBusyError() from None
+    try:
+        prior = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        remaining = max(0.0, prior.get("until", 0) - time.time())
+        wait_budget = max(0.0, max_wait - (time.monotonic() - started))
         if remaining > wait_budget:
-            diagnostics.update(headers=budget.headers.copy(), cooldown_seconds=remaining,
-                               cooldown_skipped=True, source_error_class=budget.error_class)
+            diagnostics.update(headers=prior["headers"], cooldown_seconds=remaining,
+                               cooldown_skipped=True, source_error_class=prior["error_class"])
             raise ProviderCooldownError()
         if remaining:
             time.sleep(remaining)
+        if prior:
+            path.unlink()
         diagnostics["waited_seconds"] = time.monotonic() - started
-        yield budget
+        budget = _ProviderBudget()
+        try:
+            yield budget
+        finally:
+            remaining = budget.cooldown_until - time.monotonic()
+            if remaining > 0:
+                pending = path.with_suffix(".tmp")
+                pending.write_text(json.dumps({"until": time.time() + remaining, "headers": budget.headers,
+                                               "error_class": budget.error_class}), encoding="utf-8")
+                pending.replace(path)
     finally:
-        budget.lock.release()
+        lock.release()
 
 
 @dataclass(frozen=True)
@@ -150,6 +162,9 @@ class Citation(BaseModel):
 class Requirement(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     question: str
+    # Empty defaults keep saved assessments readable. New provider decisions
+    # must bind an explicit extractive answer before they can authorize output.
+    answer: str = ""
     status: Literal["supported", "missing", "conflicting"]
     evidence: list[Citation]
 
@@ -189,7 +204,46 @@ def _normalized(text: str) -> str:
     return " ".join(unicodedata.normalize("NFKC", text).split())
 
 
-def validate_assessment(payload: dict, passages: list[EvidencePassage], *, needs_current=False) -> EvidenceAssessment:
+def _literal_pattern(value: str) -> str:
+    # Digits inside a signed number, decimal, thousands group or fraction are
+    # not independently quoted values (12 must not match -12 or 12.5).
+    left = r"(?<![\w.,/+\-])" if re.match(r"[+-]?\d", value) else r"(?<!\w)" if re.match(r"\w", value[0]) else ""
+    right = r"(?!\w|[.,/]\d)" if value[-1].isdigit() else r"(?!\w)" if re.match(r"\w", value[-1]) else ""
+    return left + re.escape(value) + right
+
+
+def _contains_answer(text: str, answer: str) -> bool:
+    return bool(re.search(_literal_pattern(_normalized(answer).casefold()), _normalized(text).casefold()))
+
+
+def _answer_quote(text: str, quote: str, answer: str) -> str | None:
+    """Retain a full sentence and, for pronouns, at most one antecedent sentence.
+
+    This is source-context preservation, not an entailment classifier. Never
+    import a name from a title, a different passage or a distant paragraph.
+    """
+    quote = _normalized(quote)
+    pattern = _literal_pattern(quote)
+    for block in text.splitlines():
+        block = _normalized(block)
+        boundaries = [0] + [match.end() for match in re.finditer(r"(?<=[.!?])\s+", block)]
+        for match in re.finditer(pattern, block):
+            start = max(offset for offset in boundaries if offset <= match.start())
+            end = next((offset for offset in boundaries if offset >= match.end()), len(block))
+            context = block[start:end].strip()
+            if not _contains_answer(quote, answer):
+                if not re.search(r"\b(?:he|she|her|his|they|their|them|it|its)\b", quote, re.I):
+                    continue
+                previous = max((offset for offset in boundaries if offset < start), default=start)
+                context = block[previous:end].strip()
+            if len(context) <= len(quote) + 512 and _contains_answer(context, answer):
+                return context
+    # Already explicit multiline/table quotes need no inferred antecedent.
+    return quote if re.search(pattern, _normalized(text)) and _contains_answer(quote, answer) else None
+
+
+def validate_assessment(payload: dict, passages: list[EvidencePassage], *, needs_current=False,
+                        require_answers=False) -> EvidenceAssessment:
     decision = Decision.model_validate(payload)
     if not decision.requirements:
         raise ValueError("Assessment omitted the question requirements")
@@ -202,6 +256,7 @@ def validate_assessment(payload: dict, passages: list[EvidencePassage], *, needs
             raise ValueError("Empty requirement")
         if requirement.status == "supported" and not requirement.evidence:
             raise ValueError("Supported requirement has no evidence")
+        bound = []
         for citation in requirement.evidence:
             passage = by_id.get(citation.passage_id)
             if not passage or not citation.quote.strip() or _normalized(citation.quote) not in _normalized(passage.text):
@@ -214,6 +269,26 @@ def validate_assessment(payload: dict, passages: list[EvidencePassage], *, needs
                 and re.match(pronoun, _normalized(citation.quote), re.I)):
                 vetoes.append({"requirement_index": index, "passage_id": passage.id,
                                "reason": "snippet_missing_subject_context"})
+            if requirement.status == "supported" and requirement.answer.strip():
+                context = _answer_quote(passage.text, citation.quote, requirement.answer)
+                if context is not None:
+                    bound.append(Citation(passage_id=passage.id, quote=context))
+        if requirement.status == "supported" and (require_answers or requirement.answer):
+            reason = None
+            if not requirement.answer.strip():
+                reason = "missing_explicit_answer"
+            elif (re.search(r"\bwho\b", requirement.question, re.I) and
+                  re.match(r"^(?:he|she|her|his|they|their|them|it|its|i|my|me|you|your|we|our|this|that)\b",
+                           requirement.answer.strip(), re.I)):
+                reason = "answer_missing_identity"
+            elif not bound:
+                reason = "answer_not_in_cited_context"
+            if reason:
+                vetoes.append({"requirement_index": index, "reason": reason})
+            else:
+                # Render the same context that justified this fact, excluding
+                # citations that do not contain its answer.
+                requirement.evidence = bound
         if any(veto["requirement_index"] == index for veto in vetoes):
             requirement.status = "missing"
             decision.fully_answers = False
@@ -237,6 +312,12 @@ For each requirement, mark supported, missing, or conflicting. A nearby keyword 
 the subject, action, upgrade level, game version, platform, mode and condition must match.
 Bind table values to their headers and correct row. Never combine unrelated rows or entities.
 Quote the shortest complete source sentence(s) or table row that actually answers each requirement.
+Set 'answer' to a concise exact span of the cited source text that answers that requirement,
+such as a person's name, item name, quantity with its unit, or complete ingredient list.
+A who-question needs the person's explicit name or role, never 'she', 'he' or first-person dialogue.
+Include the adjacent antecedent sentence in the quote when a pronoun otherwise hides the answer.
+Do not copy an answer from a page title or remembered facts. Mark missing if no cited source
+context names the answer. Use an empty answer for missing or conflicting requirements.
 Keep enough context in each quote to identify its subject and condition. Quotes must be exact
 substrings of passage text; use multiple evidence entries for noncontiguous facts. Cite passage IDs.
 For recipes, steps or lists, require the COMPLETE requested set; one ingredient is insufficient.
@@ -262,7 +343,7 @@ require proving they are the latest. Return only the requested JSON structure.""
     api_key = os.getenv("GROQ_API_KEY")
     with _provider_slot(api_key, diagnostics) as budget:
         try:
-            with Groq(api_key=api_key, timeout=35.0, max_retries=0) as client:
+            with Groq(api_key=api_key, timeout=time_left(35.0), max_retries=0) as client:
                 schema = Decision.model_json_schema()
                 # JSON-object mode avoids intermittent provider-side schema
                 # generation errors. Validate schema and source quotes locally.
@@ -274,6 +355,7 @@ require proving they are the latest. Return only the requested JSON structure.""
                     response_format={"type": "json_object"},
                 )
                 for attempt in range(2):
+                    request["timeout"] = time_left(35.0)
                     diagnostics["provider_calls"] = attempt + 1
                     try:
                         raw = client.chat.completions.with_raw_response.create(**request)
@@ -284,7 +366,8 @@ require proving they are the latest. Return only the requested JSON structure.""
                         headers = diagnostics["headers"]
                         has_provider_delay = any(name in headers for name in (
                             "retry-after", "retry-after-ms", "x-ratelimit-reset-tokens", "x-ratelimit-reset-requests"))
-                        if attempt or not has_provider_delay or not 0 < delay <= PROVIDER_MAX_RETRY_WAIT_SECONDS:
+                        if (attempt or not has_provider_delay or not 0 < delay <= PROVIDER_MAX_RETRY_WAIT_SECONDS
+                                or delay >= time_left(PROVIDER_MAX_RETRY_WAIT_SECONDS + 1)):
                             raise
                         logger.info("Verification rate limited; waiting %.2f seconds before one retry", delay)
                         diagnostics["rate_limit_retries"] = 1
@@ -310,11 +393,13 @@ def assess_evidence(game_name: str, query: str, passages: list[EvidencePassage],
     token = _assessment_diagnostics.set(diagnostics)
     try:
         payload = json.loads(_request_assessment(game_name, query, passages))
-        assessment = validate_assessment(payload, passages, needs_current=needs_current)
+        assessment = validate_assessment(payload, passages, needs_current=needs_current, require_answers=True)
         assessment.diagnostics = {**diagnostics, **assessment.diagnostics}
         logger.info("Evidence assessment complete=%s requirements=%s", assessment.complete,
                     len(assessment.decision.requirements))
         return assessment
+    except SearchDeadline:
+        raise
     except Exception as exc:
         # Do not expose provider messages (which can contain request data) in answers.
         logger.warning("Evidence assessment unavailable: %s (status=%s, cooldown_seconds=%s)",
@@ -332,7 +417,7 @@ class RetrievalResult:
     route: Literal["cache", "web", "none"]
     assessment: EvidenceAssessment
 
-    def _supported_quotes(self) -> list[tuple[str, EvidencePassage]]:
+    def supported_quotes(self) -> list[tuple[str, EvidencePassage]]:
         if self.assessment.error or not self.assessment.decision:
             return []
         by_id = {p.id: p for p in self.assessment.passages}
@@ -349,6 +434,8 @@ class RetrievalResult:
         return quotes
 
     def answer(self) -> str:
+        if self.assessment.diagnostics.get("clarification"):
+            return self.assessment.diagnostics["clarification"]
         if self.assessment.error:
             if self.assessment.error in ("RateLimitError", "ProviderCooldownError"):
                 delay = self.assessment.diagnostics.get("cooldown_seconds")
@@ -358,7 +445,7 @@ class RetrievalResult:
                 return ("Answer verification is temporarily unavailable because the verification "
                         "service's rate limit was reached. " + retry)
             return "Answer verification is temporarily unavailable. Please try again later."
-        quotes = self._supported_quotes()
+        quotes = self.supported_quotes()
         if not quotes:
             return "I couldn't verify an answer from the available sources. Please try a more specific item, version, or question."
         # Extractive rendering avoids introducing unsupported facts during a second LLM pass.
@@ -370,8 +457,10 @@ class RetrievalResult:
         return "\n\n".join(lines)
 
     def context(self) -> str:
+        if self.assessment.diagnostics.get("clarification"):
+            return self.answer()
         origin = "local cache" if self.route == "cache" else "the web"
-        quotes = self._supported_quotes()
+        quotes = self.supported_quotes()
         body = "\n".join(f"• {quote}\n   — Source: {p.source}" for quote, p in quotes)
         if not self.assessment.complete:
             body += "\nEvidence is incomplete. Do not infer unsupported facts."

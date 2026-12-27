@@ -10,8 +10,9 @@ import math
 from pathlib import Path
 import re
 import sqlite3
-from threading import RLock
 from urllib.parse import urlsplit, urlunsplit
+
+from filelock import FileLock
 
 from rpgagents.tools.hybrid_retrieval import document_chunks, require_legacy_collection
 
@@ -19,9 +20,6 @@ MAX_SOURCE_CHARS = 4096
 MAX_TEXT_CHARS = 1_000_000
 MAX_CHUNKS = 1000
 BATCH_SIZE = 128
-# ponytail: one process-wide writer lock; use a cross-process lease if multiple
-# backend workers are ever allowed to mutate the same registry/collection pair.
-_WRITES = RLock()
 
 
 def normalize_game_id(game_id):
@@ -70,14 +68,15 @@ class DocumentIndex:
         self.registry_path = Path(registry_path).resolve()
         self.collection = collection
         self.game_id = normalize_game_id(game_id)
-        with _WRITES:
+        self.registry_path.parent.mkdir(parents=True, exist_ok=True)
+        self._writes = FileLock(str(self.registry_path) + ".lock", timeout=10)
+        with self._writes:
             existed = self.registry_path.exists()
             marker = self.registry_path.with_name(self.registry_path.name + ".initialized")
             if not existed and marker.exists():
                 raise sqlite3.DatabaseError("document registry is missing; restore it before indexing")
             if not existed:
                 require_legacy_collection(self.collection, self.game_id)
-            self.registry_path.parent.mkdir(parents=True, exist_ok=True)
             with closing(sqlite3.connect(str(self.registry_path))) as db, db:
                 if db.execute("PRAGMA quick_check").fetchone()[0] != "ok":
                     raise sqlite3.DatabaseError("document registry integrity check failed")
@@ -106,6 +105,17 @@ class DocumentIndex:
                         CREATE TABLE maintenance (game_id TEXT PRIMARY KEY, document_cursor TEXT NOT NULL DEFAULT '', vector_offset INTEGER NOT NULL DEFAULT 0);
                         PRAGMA user_version = 1;
                     """)
+                # The triggers run inside the same commits as desired, pending
+                # and applied revisions, including writes by other processes.
+                db.execute("""CREATE TABLE IF NOT EXISTS generations (
+                            game_id TEXT PRIMARY KEY, version BLOB NOT NULL)""")
+                for event, row in (("INSERT", "NEW"), ("UPDATE", "NEW"), ("DELETE", "OLD")):
+                    db.execute(f"""CREATE TRIGGER IF NOT EXISTS documents_{event}
+                                AFTER {event} ON documents BEGIN
+                                INSERT INTO generations VALUES ({row}.game_id, randomblob(16))
+                                ON CONFLICT(game_id) DO UPDATE SET version=excluded.version;
+                                END""")
+                db.execute("INSERT OR IGNORE INTO generations VALUES (?, randomblob(16))", (self.game_id,))
             # This survives deletion of the DB, including an all-tombstoned index
             # with no remaining vectors from which loss could otherwise be detected.
             marker.touch(exist_ok=True)
@@ -120,6 +130,13 @@ class DocumentIndex:
                 yield db
         finally:
             db.close()
+
+    def snapshot_key(self):
+        with self._db() as db:
+            row = db.execute("SELECT version FROM generations WHERE game_id=?", (self.game_id,)).fetchone()
+            if row is None:
+                raise sqlite3.DatabaseError("document registry generation missing")
+            return self.registry_path, self.game_id, row[0]
 
     def _prepare(self, source, text, metadata=None):
         source = canonical_source(source)
@@ -144,27 +161,46 @@ class DocumentIndex:
 
     def upsert(self, source, text, metadata=None):
         prepared = self._prepare(source, text, metadata)
-        with _WRITES:
+        with self._writes:
             return self._upsert(prepared)
 
     def upsert_if_unknown(self, source, text, metadata=None):
         """Discover a source without racing an explicit update or tombstone."""
         prepared = self._prepare(source, text, metadata)
-        with _WRITES:
+        with self._writes:
             if self.has_source(prepared[0]):
                 return None
             return self._upsert(prepared)
 
-    def _upsert(self, prepared):
+    def retired(self, source):
+        with self._db() as db:
+            row = db.execute("SELECT deleted FROM documents WHERE game_id=? AND source=?",
+                             (self.game_id, canonical_source(source))).fetchone()
+        return bool(row and row[0])
+
+    def publish_page(self, source, text, metadata):
+        """Automatic refresh respects deletions. Confirm persisted chunks before reuse."""
+        prepared = self._prepare(source, text, metadata)
+        with self._writes:
+            if self.retired(source):
+                return False
+            self._upsert(prepared, audit_existing=True)
+            return True
+
+    def _upsert(self, prepared, *, audit_existing=False):
         source, text, metadata, document_id, chunks = prepared
         content_hash = sha256(text.encode("utf-8")).hexdigest()
         serialized = _json(metadata)
         with self._db() as db:
             old = db.execute("SELECT * FROM documents WHERE document_id=?", (document_id,)).fetchone()
             unchanged = bool(old and not old["deleted"] and old["content_hash"] == content_hash and old["metadata"] == serialized)
-            if unchanged and old["revision"] == old["applied_revision"]:
+            if unchanged:
+                if old["revision"] == old["applied_revision"] and not audit_existing:
+                    return document_id
+                # The desired chunks are already durable. Recheck the actual vectors.
+                self._apply(document_id)
                 return document_id
-            revision = old["revision"] if unchanged else old["revision"] + 1 if old else 1
+            revision = old["revision"] + 1 if old else 1
             db.execute("""INSERT INTO documents
                        (document_id,game_id,source,text,metadata,content_hash,revision,applied_revision,deleted)
                        VALUES (?,?,?,?,?,?,?,0,0) ON CONFLICT(document_id) DO UPDATE SET
@@ -184,7 +220,7 @@ class DocumentIndex:
 
     def delete(self, source):
         document_id = canonical_document_id(self.game_id, source)
-        with _WRITES:
+        with self._writes:
             with self._db() as db:
                 old = db.execute("SELECT * FROM documents WHERE document_id=?", (document_id,)).fetchone()
                 if not old:
@@ -253,16 +289,26 @@ class DocumentIndex:
         # Oversized corruption is cleaned in bounded passes, never marked complete early.
         if len(existing["ids"]) > MAX_CHUNKS * 2:
             raise RuntimeError("vector rows exceed bounded application; reconcile again")
+        # No reader may observe this revision as applied until Chroma returns
+        # exactly the expected IDs, texts and metadata. Failure leaves it pending.
+        if changed or metadata_only or obsolete:
+            saved = self.collection.get(where=where, limit=MAX_CHUNKS + 1, include=["documents", "metadatas"])
+            actual = dict(zip(saved["ids"], zip(saved["documents"], saved["metadatas"])))
+            expected = {key: (row["text"], json.loads(row["metadata"])) for key, row in desired.items()}
+            if actual != expected:
+                raise RuntimeError("Vector read-back mismatch")
         with self._db() as db:
             db.execute("UPDATE documents SET applied_revision=revision WHERE document_id=?", (document_id,))
         return bool(changed or metadata_only or obsolete)
 
-    def refresh(self, documents, max_documents=100, delete_missing=False):
+    def refresh(self, documents, max_documents=100, delete_missing=False, *, only_unknown=False):
         limit = _limit(max_documents)
         if not isinstance(documents, list) or len(documents) > limit:
             raise ValueError("refresh requires a document list within max_documents")
         if not isinstance(delete_missing, bool):
             raise ValueError("delete_missing must be boolean")
+        if only_unknown and delete_missing:
+            raise ValueError("Discovery cannot remove existing sources")
         prepared = []
         for row in documents:
             if not isinstance(row, dict) or "source" not in row or "text" not in row:
@@ -271,7 +317,7 @@ class DocumentIndex:
         sources = {row[0] for row in prepared}
         if len(sources) != len(prepared):
             raise ValueError("refresh sources must be unique")
-        with _WRITES:
+        with self._writes:
             with self._db() as db:
                 old = db.execute("SELECT source FROM documents WHERE game_id=? AND deleted=0 ORDER BY source", (self.game_id,)).fetchall() if delete_missing else []
             removed = [row["source"] for row in old if row["source"] not in sources]
@@ -280,6 +326,8 @@ class DocumentIndex:
             result = {"upserted": 0, "deleted": 0, "failed": 0, "errors": []}
             for item in prepared:
                 try:
+                    if only_unknown and self.has_source(item[0]):
+                        continue
                     self._upsert(item)
                     result["upserted"] += 1
                 except Exception as exc:
@@ -295,7 +343,7 @@ class DocumentIndex:
 
     def reconcile(self, max_documents=100):
         limit = _limit(max_documents)
-        with _WRITES:
+        with self._writes:
             with self._db() as db:
                 db.execute("INSERT OR IGNORE INTO maintenance(game_id) VALUES (?)", (self.game_id,))
                 state = db.execute("SELECT * FROM maintenance WHERE game_id=?", (self.game_id,)).fetchone()

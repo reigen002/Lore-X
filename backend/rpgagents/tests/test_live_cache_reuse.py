@@ -101,7 +101,7 @@ class LiveCacheReuseTests(unittest.TestCase):
         from rpgagents.chroma_path import get_chroma_db_path
 
         cls.db = chromadb.PersistentClient(path=get_chroma_db_path())
-        cls.client = TestClient(app)
+        cls.client = TestClient(app, base_url="http://localhost", client=("127.0.0.1", 50000))
         cls.addClassCleanup(cls.client.close)
         targets = {collection_name(case["game"]) for case in CASES}
         cls.other_before = cls.other_fingerprints(targets)
@@ -207,7 +207,9 @@ class LiveCacheReuseTests(unittest.TestCase):
             # Observers only: all original implementations execute unchanged.
             with patch.object(WebSearchTool, "search", web_spy), patch.object(
                 GameSearchTool, "search", retrieval_spy
-            ), patch.object(GameSearchTool, "_rerank_scores", staticmethod(rank_spy)), patch.object(
+            ), patch.dict("os.environ", {"RETRIEVAL_RERANK": "1"}), patch.object(
+                GameSearchTool, "_rerank_scores", staticmethod(rank_spy)
+            ), patch.object(
                 answer_evidence, "_request_assessment", assessment_spy
             ):
                 response = self.client.post("/ask", json={"game_name": game, "query": query})

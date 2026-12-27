@@ -14,20 +14,47 @@ Both BM25 and vector candidates are authorized against active registry records,
 then deduplicated through configurable Reciprocal Rank Fusion. An optional cached
 CPU cross-encoder reranks a bounded candidate pool before evidence assessment.
 
+Lore-X preserves the player's question for verification. The planner can add one
+normalized search variant, ask for clarification when a subject is missing, or
+use an optional constrained rewrite for descriptive questions. Clear questions
+skip the rewrite. The default `LORE_X_QUERY_REWRITE=0` adds no model call.
+If the cache lacks evidence, Lore-X searches the web, checks page quality,
+confirms writes in Chroma and **retrieves again** before assessing the combined
+evidence. A snippet can help with this request but cannot replace an indexed page.
+See the [search loop, tracing and configuration](docs/SEARCH_RUNTIME.md#query-planning-and-recovery).
+
+In the [December 27 local shorthand comparison](docs/SEARCH_RUNTIME.md#offline-shorthand-comparison),
+the planner expanded three of 22 questions across nine games and 100 documents.
+Both configurations scored 96.21% Recall@5, 100% Recall@10, 0.7273 MRR@10
+and 0.8014 NDCG@10. This pilot measured document retrieval only. The
+optional model rewrite and factual answer accuracy remain unevaluated.
+
+New evidence assessments bind each supported requirement to an explicit answer
+span in its cited source context. Nearby antecedent sentences are retained when
+needed to name the answer; missing bindings trigger correction or an incomplete
+answer. Previously cited support is prioritized in corrective rounds within the
+existing passage/character limits, while refreshed URLs replace old evidence.
+These checks strengthen grounding; they do not establish that a source claim is
+true.
+
 ```mermaid
 flowchart LR
     S[Source upsert / deletion] --> R[SQLite desired documents and chunks]
     R --> V[Apply revision to Chroma]
-    V --> A[Mark applied revision]
-    Q[Game question] --> B[BM25 over active registry records]
-    Q --> C[Chroma similarity]
+    V --> A[Check read-back before marking applied]
+    Q[Game question] --> P[Original and at most one search variant]
+    P --> B[BM25 over active registry records]
+    P --> C[Chroma similarity]
     C --> F[Filter through active registry]
     B --> H[RRF and deduplication]
     F --> H
     H --> K[Optional bounded CPU reranking]
     K --> E[Existing source validation and evidence assessment]
     E --> W[Web fallback if evidence incomplete]
-    W --> S
+    W --> D[Check game, scope, quality and duplicates]
+    D -->|Eligible articles| S
+    A -->|Repeat search after publication| P
+    D -->|Request-only evidence| K
 ```
 
 SQLite and Chroma updates are **not atomic together**. Desired state commits
@@ -35,9 +62,11 @@ first; pending updates and tombstones are excluded from retrieval. A failed
 vector update remains repairable with `reconcile`. Unchanged content is not
 re-embedded; metadata-only changes use metadata updates. Reconciliation checks
 missing/stale vector rows and performs a bounded rotating orphan scan. It can
-also populate a fresh vector store from the durable registry. Run one mutating
-backend process per registry/store pair; cross-process writer leases are not
-implemented. Keep backups of the registry and its `.initialized` marker.
+also populate a fresh vector store from the durable registry. A file lock beside
+the registry serializes lifecycle operations across local processes with a
+10-second wait limit. Keep one backend process per embedded Chroma store.
+The lock does not synchronize Chroma's in-memory state across different clients.
+Back up the registry and its `.initialized` marker together.
 
 New collections use cosine distance. Existing collections retain their original
 geometry and are never silently replaced during reads. Legacy vectors remain
@@ -58,16 +87,19 @@ Configuration:
 | `RETRIEVAL_LEXICAL_LIMIT` | `30` | Managed lexical candidate count |
 | `RETRIEVAL_FUSED_LIMIT` | `40` | Managed fused candidate bound |
 | `RETRIEVAL_RRF_K` | `60` | Positive RRF rank constant |
-| `RETRIEVAL_RERANK` | `1` | Set `0` to disable model loading/inference |
+| `RETRIEVAL_RERANK` | `0` | Set `1` to enable CPU cross-encoder reranking |
 | `RETRIEVAL_RERANK_LIMIT` | `20` | Maximum assessed candidate pool sent to reranker |
 | `RETRIEVAL_RERANK_TIMEOUT` | `5` | Seconds including local model load and inference |
 
 Reranking uses `cross-encoder/ms-marco-MiniLM-L6-v2`, CPU execution and cached
 local weights. A timeout cannot stop native inference; one process-wide worker
 prevents queued model jobs, and managed retrieval retains its fused order when
-ranking is unavailable. BM25 currently rebuilds statistics over the namespace
-snapshot on each search, an O(N) time/memory tradeoff that avoids an independent
-lexical index becoming stale. These bounds do not establish production scale.
+ranking is unavailable. Managed BM25 reuses postings and validated rows keyed by
+registry path, game and SQLite generation. Document changes invalidate the game
+in the same transaction, including pending revisions and tombstones. Reads still
+check SQLite before reuse. Each process retains up to four games with at most
+10,000 chunks and 4 million text and metadata characters each. Larger games
+rebuild on demand. Legacy collections still scan their unmanaged snapshot.
 
 Maintenance commands use local cached embedding weights and make no generation
 calls. `refresh` expects a JSON list of `source`, `text`, and optional scalar
@@ -82,6 +114,7 @@ $env:DOCUMENT_REGISTRY_PATH = '.tmp/example-index.documents.sqlite3'
 .venv/Scripts/python.exe -m rpgagents.index_cli --game 'Fixture Game' delete --source guide.txt
 .venv/Scripts/python.exe -m rpgagents.index_cli --game 'Fixture Game' refresh --manifest documents.json --max-documents 100 --delete-missing
 .venv/Scripts/python.exe -m rpgagents.index_cli --game 'Fixture Game' reconcile --max-documents 100
+.venv/Scripts/python.exe -m rpgagents.index_cli --game 'Fixture Game' import-legacy --max-documents 100 --dry-run
 .venv/Scripts/python.exe -m rpgagents.index_cli --game 'Fixture Game' import-legacy --max-documents 100
 ```
 
@@ -107,17 +140,18 @@ for exact verified results and limitations. Distances and reranker scores are
 ranking signals, not factual accuracy or calibrated confidence. The authored
 fixture and its judgments are not independent evidence of real-game answer quality.
 
-Verified commit candidate: **207 tests run, one opt-in live test skipped, zero
-failures** in an isolated staged-tree export. The complete local workspace also
-passed 247 tests with one skipped; the difference is pre-existing tests left
-outside this commit. The inspected main baseline passed 14 tests.
+The following results come from the December 16 offline rerun on 64 authored
+documents, 32 queries, four games and three measured repetitions per query.
+The linked historical report retains the previous build's timings. Run
+`backend/rpgagents/tests/benchmark_search_load.py` for the separate
+[concurrent retrieval comparison](docs/SEARCH_RUNTIME.md).
 
 | Mode | Recall@5 / @10 | MRR@10 | NDCG@10 | Warm p50 / p95 ms | Sampled peak RSS MiB |
 |---|---:|---:|---:|---:|---:|
-| Main vector L2 | 1.0000 / 1.0000 | 1.0000 | 0.9680 | 15.71 / 17.27 | 565.10 |
-| BM25 | 0.9219 / 0.9219 | 0.9271 | 0.8162 | 0.86 / 1.14 | 263.64 |
-| Hybrid | 1.0000 / 1.0000 | 0.9844 | 0.9099 | 17.64 / 19.60 | 567.02 |
-| Hybrid + reranker | 1.0000 / 1.0000 | 1.0000 | 0.9595 | 188.17 / 213.54 | 929.21 |
+| Main vector L2 | 1.0000 / 1.0000 | 1.0000 | 0.9680 | 16.15 / 17.70 | 567.81 |
+| BM25 | 0.9219 / 0.9219 | 0.9271 | 0.8162 | 0.63 / 0.97 | 265.02 |
+| Hybrid | 1.0000 / 1.0000 | 0.9844 | 0.9099 | 20.17 / 30.16 | 569.65 |
+| Hybrid + reranker | 1.0000 / 1.0000 | 1.0000 | 0.9595 | 214.50 / 284.40 | 931.14 |
 
 This is a 64-document/32-query authored fixture on a Ryzen 5 4600H with two CPU
 threads per benchmark mode, not a production load test. Reranking improved hybrid
@@ -131,7 +165,7 @@ latency and memory. Full hardware/model versions and cold costs are in the repor
 *   **🧠 Hybrid Intelligence**:
     *   **Local First**: ChromaDB retrieves cached game data with local relevance reranking
     *   **Web Fallback**: Serper API + DuckDuckGo for non-cached queries
-    *   **Auto-Caching**: Web results automatically indexed for future queries
+    *   **Auto-caching** stores eligible articles after checking the source and content.
 *   **📖 Evidence Assessment**:
     *   **Model**: Groq `qwen/qwen3.8-27b` checks requested facts and conditions using structured output
     *   **Validation**: Each supported fact requires an exact quotation from an identified passage
@@ -139,7 +173,7 @@ latency and memory. Full hardware/model versions and cold costs are in the repor
 *   **🔍 RAG Pipeline**:
     *   Semantic search with Sentence Transformers and cosine distance, followed by
         game/item/season validation and a local passage reranker
-    *   Automatic web indexing on first query
+    *   Automatic indexing when web discovery returns eligible articles
     *   Stable source IDs support replacing cached source chunks without input-order duplicates
 
 Earlier submission and freeze documents describe a previous snapshot. The managed
@@ -227,11 +261,28 @@ The default suite uses deterministic fixtures and mocked providers. The live thr
 
 After installing the package, start the MCP stdio server with `rpgagents-mcp` or `python -m rpgagents.mcp_server`. It loads the first existing `.env` at the repository root or `backend/rpgagents/`, in that order. `ask_game_question` shares the HTTP answer pipeline; `search_game_knowledge` returns assessed evidence context. Both use Groq assessment, and neither writes conversation messages. MCP behavior was tested through the in-process dispatcher; an external stdio session was not exercised.
 
+### Conversations and access
+
+Without `LORE_X_API_TOKENS`, only loopback clients with a local Host can access the shared
+local history. Existing conversations stay with the local profile after the SQLite
+migration. For separate profiles, configure `LORE_X_API_TOKENS` as a JSON object
+mapping stable names to unique random bearer tokens. MCP selects one profile with `LORE_X_MCP_TOKEN`.
+See [configuration and limits](docs/SEARCH_RUNTIME.md) before exposing the service.
+
+Chat validates the owner and game before saving a message. A short follow-up
+can use the previous fully supported answer's subject. The original wording
+stays in history. `/ask` stays independent of conversation history.
+
 ### Request and failure contract
 
 Required game names, questions, and chat messages are stripped of surrounding whitespace and must contain at least one character. HTTP rejects missing, incompatible, or blank required fields with 422 before search or persistence. MCP also validates its required query and conversation-ID text.
 
-`/ask` and `/chat` preserve their existing string `result`/`answer` fields. Verified source quotations, partial support, no usable evidence, and handled verification/provider failures can all return HTTP 200; 200 alone is not proof of a factual answer. Escaping exceptions return HTTP 500 with a safe message; diagnostic tracebacks remain in server logs. MCP internal tool/resource errors also use safe messages. A typed outcome schema is deferred to a future compatible API change after the freeze.
+`/ask` and `/chat` preserve their original envelopes by default. Add `?details=true`
+to request `outcome`, `route` and any available `retry_after_seconds`. HTTP 200 can
+carry `answered`, `incomplete`, `abstained`, `retrieval_failure` or
+`provider_unavailable`.
+Unhandled exceptions still return safe HTTP 500 messages. The API returns 409
+for game mismatches or a busy conversation and 503 for exhausted search slots.
 
 Chat writes commit separately: failed generation can leave a user message, and retries append messages. Conversation writes are not idempotent and whole turns are not atomic. `/health` is a static liveness response, not a dependency-readiness check.
 
@@ -245,13 +296,13 @@ Chat writes commit separately: failed generation can leave a user message, and r
                  │ HTTP POST /chat
                  ↓
 ┌──────────────────────────────────────────────────┐
-│      Backend (Port 8000 - FastAPI)               │
+│      Backend (Port 8001 - FastAPI)               │
 ├──────────────────────────────────────────────────┤
 │                                                   │
 │   GameSearchTool.search()                        │
-│   ├─ Chroma + metadata checks + local reranking  │
+│   ├─ Chroma + BM25 + optional local reranking    │
 │   ├─ Groq assesses complete question coverage   │
-│   └─ Incomplete: web search, index, reassess     │
+│   └─ Web search, publish, retrieve, reassess     │
 │       ↓                                           │
 │   Validated quotations + citations, or uncertainty│
 │       ↓                                           │
@@ -274,7 +325,7 @@ Chat writes commit separately: failed generation can leave a user message, and r
 * **Game Selection**: Set game name at top
 * **Conversation History**: Persists in SQLite with game-name metadata
 * **Message Storage**: User + Assistant messages stored with timestamps
-* **Auto-Save**: State saved to localStorage
+* **Auto-Save** stores panel preferences locally. Private drafts and tokens stay in memory.
 * **Responsive**: Adjusts width (min 280px, max 600px) via drag
 
 
@@ -288,12 +339,16 @@ Chat writes commit separately: failed generation can leave a user message, and r
 - A diverse pool of up to 12 passages receives a structured evidence assessment.
   Every requested fact and condition must be supported before cache reuse.
   Incomplete cache evidence triggers web search and the same assessment contract.
+- Discovery builds searches from intent, game, explicit constraints and any
+  missing requirement. Optional [source hints](backend/rpgagents/src/rpgagents/tools/source_catalog.json)
+  can suggest a site or a same-origin guide directory. Games without entries
+  use the same pipeline. Set `LORE_X_SOURCE_HINTS=0` to skip seeded lookups.
 - `CACHE_FRESHNESS_TTL_SECONDS=3600` controls reuse for time-sensitive questions.
   Recently retrieved trusted sources can be reused without publication dates.
   Known source dates still must be within 90 days; retrieval time does not prove latest status.
   Explicit current/latest requests also require evidence establishing current status.
-- The reranker downloads weights on first use and stays loaded per backend process.
-  Cached reranker failure triggers web refresh; fresh evidence still requires assessment when ranking is unavailable.
+- When enabled, the reranker uses locally cached weights and stays loaded per backend process.
+  Managed results retain fused ordering on failure. A legacy cache reranker failure triggers web refresh.
 
 Implementation: [game_search_tool.py](backend/rpgagents/src/rpgagents/tools/game_search_tool.py)
 

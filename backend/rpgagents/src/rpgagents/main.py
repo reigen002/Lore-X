@@ -18,6 +18,7 @@ warnings.filterwarnings("ignore", category=DeprecationWarning)
 logger = logging.getLogger(__name__)
 
 from rpgagents.crew import Rpgagents
+from rpgagents.answers import SearchAnswer, summarize_result
 from rpgagents.tools.game_search_tool import GameSearchTool
 
 
@@ -142,17 +143,20 @@ def crew_search(game_name: str, query: str):
         raise
 
 
-def quick_search(game_name: str, query: str):
-    """
-    Primary API search path.
-    Retrieval: local candidates, one bounded evidence assessment, web if incomplete.
-    Answers contain only validated source quotes and mapped citations.
-    """
+def search_answer(game_name: str, query: str) -> SearchAnswer:
+    """One search attempt. A failed initialization must not trigger a second search."""
     try:
-        return rag_then_format(game_name, query)
-    except Exception as e:
-        logger.warning(f"rag_then_format failed ({e}), falling back to direct search")
-        return direct_search(game_name, query)
+        result = GameSearchTool().search(game_name, query)
+    except Exception:
+        logger.exception("Search initialization or retrieval failed")
+        return SearchAnswer("Answer verification is temporarily unavailable. Please try again later.",
+                            "retrieval_failure", "none")
+    return summarize_result(result)
+
+
+def quick_search(game_name: str, query: str) -> str:
+    """Compatibility interface for the CLI and MCP."""
+    return search_answer(game_name, query).text
 
 
 def start_api(host: str = "127.0.0.1", port: int = 8000):

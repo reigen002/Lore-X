@@ -71,8 +71,13 @@ class IndexCliTests(unittest.TestCase):
                 collection.upsert(ids=['legacy_0'], documents=['The old crystal costs 12 shards.'],
                     metadatas=[{'source': 'a.txt', 'game_id': 'fixture'}])
                 index = DocumentIndex(Path(directory) / 'registry.sqlite3', collection, 'fixture')
+                collection.upsert(ids=['snippet_0'], documents=['Search engine teaser only.'],
+                    metadatas=[{'source': 'b.txt', 'game_id': 'fixture', 'content_kind': 'snippet'}])
                 with patch('rpgagents.index_cli.open_index', return_value=index), redirect_stdout(io.StringIO()):
+                    self.assertEqual(main(['--game', 'fixture', 'import-legacy', '--dry-run']), 0)
+                    self.assertEqual(index.records(), [])
                     self.assertEqual(main(['--game', 'fixture', 'import-legacy']), 0)
+                    self.assertEqual([r['metadata']['source'] for r in index.records()], ['a.txt'])
                     index.upsert('a.txt', 'The corrected crystal costs 15 shards.')
                     self.assertEqual(main(['--game', 'fixture', 'import-legacy']), 0)
                     self.assertEqual(index.records()[0]['text'], 'The corrected crystal costs 15 shards.')

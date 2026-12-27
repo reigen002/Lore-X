@@ -38,6 +38,8 @@ Thumbs.db
 
 # Disposable validation stores and managed document registries
 .tmp/
+.lore-x-runtime/
+*.documents.sqlite3.lock
 *.documents.sqlite3
 *.documents.sqlite3.initialized
 *.documents.sqlite3-wal

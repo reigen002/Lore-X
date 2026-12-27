@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "scope": "Eight-topic oracle pilot. Each case uses one complete source-checked paraphrase, not a verbatim page snapshot. Cases overlap the frozen retrieval pilot and are not a held-out benchmark. Source review was performed by the implementation agent; independent human review and output accuracy reviews are still required.",
+  "evidence_kind": "source_checked_paraphrase",
+  "cases": [
+    {
+      "id": "minecraft_portal", "game": "minecraft", "category": "stable_oracle",
+      "queries": ["What is the minimum number of obsidian blocks for a working Nether portal if I leave out the corners?"],
+      "gold_answer": "Ten obsidian blocks are sufficient when the corners are omitted.",
+      "facts": {"ten obsidian": "\\b(?:10|ten)\\s+(?:blocks? of )?obsidian\\b"},
+      "references": ["https://minecraft.wiki/w/Tutorial%3AAdvancement_guide/Minecraft_tab", "https://minecraft.wiki/w/obsidian"],
+      "evidence_review": {"complete": true, "checked_on": "2026-10-08", "method": "Maintained Minecraft Wiki indexed excerpts: advancement guide gives at least 10 blocks; Obsidian section says portal corners are optional. Direct guide fetch is robots-blocked. Paraphrase combines these explicit facts."},
+      "passages": [{"id": "minecraft-portal", "text": "In Minecraft, a minimum working Nether portal frame needs ten obsidian blocks when the four corner blocks are omitted.", "source": "https://minecraft.wiki/w/Tutorial%3AAdvancement_guide/Minecraft_tab", "title": "Curated oracle paraphrase: minimum Nether portal", "metadata": {"evidence_kind": "source_checked_paraphrase", "corroborating_source": "https://minecraft.wiki/w/obsidian"}}]
+    },
+    {
+      "id": "terraria_hardmode", "game": "terraria", "category": "stable_oracle",
+      "queries": ["Which boss must I defeat to unlock Hardmode in a normal world?"],
+      "gold_answer": "Defeating the Wall of Flesh for the first time activates Hardmode in that world.",
+      "facts": {"Wall of Flesh": "\\bwall of flesh\\b"},
+      "references": ["https://terraria.wiki.gg/wiki/WoF"],
+      "evidence_review": {"complete": true, "checked_on": "2026-10-08", "method": "Official Terraria Wiki indexed Hardmode/Aftermath passage explicitly states the first Wall of Flesh defeat permanently converts the world to Hardmode. Oracle text is a paraphrase."},
+      "passages": [{"id": "terraria-hardmode", "text": "In Terraria, the first defeat of the Wall of Flesh permanently enables Hardmode in that world.", "source": "https://terraria.wiki.gg/wiki/WoF", "title": "Curated oracle paraphrase: Hardmode trigger", "metadata": {"evidence_kind": "source_checked_paraphrase"}}]
+    },
+    {
+      "id": "stardew_watering", "game": "stardew valley", "category": "stable_oracle",
+      "queries": ["What gold and materials does Clint charge to upgrade my watering can to copper?"],
+      "gold_answer": "The copper watering-can upgrade costs 2,000 gold and five copper bars.",
+      "facts": {"2000 gold": "\\b2,?000\\s+gold\\b", "five copper bars": "\\b(?:5|five)\\s+copper bars\\b"},
+      "references": ["https://wiki.stardewvalley.net/Watering_Cans", "https://stardewvalleywiki.com/Blacksmith"],
+      "evidence_review": {"complete": true, "checked_on": "2026-10-08", "method": "Official Stardew Valley Wiki indexed Copper Watering Can row lists 2,000g and Copper Bar (5); Blacksmith copper-tool row corroborates cost/materials. Paraphrase binds numbers to the copper upgrade."},
+      "passages": [{"id": "stardew-copper-can", "text": "In Stardew Valley, Clint upgrades the starter watering can to a Copper Watering Can for 2,000 gold and five copper bars.", "source": "https://wiki.stardewvalley.net/Watering_Cans", "title": "Curated oracle paraphrase: copper watering can", "metadata": {"evidence_kind": "source_checked_paraphrase", "corroborating_source": "https://stardewvalleywiki.com/Blacksmith"}}]
+    },
+    {
+      "id": "skyrim_golden_claw", "game": "skyrim", "category": "stable_oracle",
+      "queries": ["Where do I recover the Golden Claw from Arvel the Swift?"],
+      "gold_answer": "Arvel and the Golden Claw are in Bleak Falls Barrow.",
+      "facts": {"Bleak Falls Barrow": "\\bbleak falls barrow\\b"},
+      "references": ["https://elderscrolls.fandom.com/wiki/The_Golden_Claw_%28Skyrim%29", "https://skyrim.fandom.com/wiki/The_Golden_Claw_%28quest%29"],
+      "evidence_review": {"complete": true, "checked_on": "2026-10-08", "method": "Maintained Elder Scrolls/Skyrim wiki indexed excerpts associate Arvel with the Claw in Bleak Falls Barrow; quest page names the location and says Arvel holds the Claw. Direct Fandom page access is restricted. Paraphrase only asserts the requested location."},
+      "passages": [{"id": "skyrim-golden-claw", "text": "In Skyrim, Arvel the Swift carries the Golden Claw inside Bleak Falls Barrow; this is the dungeon where the player finds him.", "source": "https://elderscrolls.fandom.com/wiki/The_Golden_Claw_%28Skyrim%29", "title": "Curated oracle paraphrase: Arvel's location", "metadata": {"evidence_kind": "source_checked_paraphrase", "corroborating_source": "https://skyrim.fandom.com/wiki/The_Golden_Claw_%28quest%29"}}]
+    },
+    {
+      "id": "elden_torrent", "game": "elden ring", "category": "stable_oracle",
+      "queries": ["Who gives me the item used to summon Torrent, and what is that item called?"],
+      "gold_answer": "Melina gives the Spectral Steed Whistle, which summons Torrent.",
+      "facts": {"Melina": "\\bmelina\\b", "Spectral Steed Whistle": "\\bspectral steed whistle\\b"},
+      "references": ["https://eldenring.wiki.gg/wiki/Spectral_Steed_Whistle"],
+      "evidence_review": {"complete": true, "checked_on": "2026-10-08", "method": "Maintained Eldenpedia indexed item excerpts identify Melina as the giver and state that sounding the Spectral Steed Whistle summons Torrent in Elden Ring (2022). Direct page fetch returns 403. Oracle text is a paraphrase."},
+      "passages": [{"id": "elden-torrent", "text": "In Elden Ring (2022), Melina gives the Spectral Steed Whistle. Sounding this whistle summons Torrent, the spectral steed.", "source": "https://eldenring.wiki.gg/wiki/Spectral_Steed_Whistle", "title": "Curated oracle paraphrase: Torrent's summoning item", "metadata": {"evidence_kind": "source_checked_paraphrase"}}]
+    },
+    {
+      "id": "hollow_mantis", "game": "hollow knight", "category": "stable_oracle",
+      "queries": ["Which village and region contain the wall-jump upgrade called Mantis Claw?"],
+      "gold_answer": "Mantis Claw is in Mantis Village within Fungal Wastes.",
+      "facts": {"Mantis Village": "\\bmantis village\\b", "Fungal Wastes": "\\bfungal wastes\\b"},
+      "references": ["https://hollowknight.wiki/w/Fungal_Wastes", "https://hollowknight.wiki/w/Mantis_Claw"],
+      "evidence_review": {"complete": true, "checked_on": "2026-10-08", "method": "Maintained Hollow Knight Wiki Mantis Claw page acquired/how-to-acquire sections name Mantis Village; Fungal Wastes page places the pickup in its Mantis Village subsection. Both pages opened; oracle text is a paraphrase."},
+      "passages": [{"id": "hollow-mantis", "text": "In Hollow Knight, the Mantis Claw wall-jump ability is found in Mantis Village, a sub-area of Fungal Wastes.", "source": "https://hollowknight.wiki/w/Fungal_Wastes", "title": "Curated oracle paraphrase: Mantis Claw location", "metadata": {"evidence_kind": "source_checked_paraphrase", "corroborating_source": "https://hollowknight.wiki/w/Mantis_Claw"}}]
+    },
+    {
+      "id": "hades_diamond", "game": "hades", "category": "stable_oracle",
+      "queries": ["In Hades 1, which boss do I defeat for a Diamond when its bounty is available?"],
+      "gold_answer": "The Bone Hydra awards a Diamond when bounty conditions are met.",
+      "facts": {"Bone Hydra": "\\bbone hydra\\b"},
+      "references": ["https://hades.fandom.com/wiki/Bone_Hydra"],
+      "evidence_review": {"complete": true, "checked_on": "2026-10-08", "method": "Maintained Hades Wiki indexed Bone Hydra passage explicitly lists a Diamond drop when bounty conditions are met. Direct page fetch is restricted. Paraphrase retains the bounty condition and original-game scope."},
+      "passages": [{"id": "hades-diamond", "text": "In the first Hades game, defeating the Bone Hydra in Asphodel awards a Diamond when the encounter's bounty conditions are met.", "source": "https://hades.fandom.com/wiki/Bone_Hydra", "title": "Curated oracle paraphrase: Diamond boss bounty", "metadata": {"evidence_kind": "source_checked_paraphrase"}}]
+    },
+    {
+      "id": "cs2_defuse", "game": "counter strike 2", "category": "stable_oracle",
+      "queries": ["How long does bomb defusing take with a kit, and how long without one?"],
+      "gold_answer": "Defusing takes five seconds with a kit and ten seconds without a kit.",
+      "facts": {"with kit": "\\bfive seconds with (?:a |the )?defuse kit\\b", "without kit": "\\bten seconds without (?:a |the )?(?:defuse )?kit\\b"},
+      "forbidden": ["\\bten seconds with (?:a |the )?defuse kit\\b", "\\bfive seconds without (?:a |the )?(?:defuse )?kit\\b"],
+      "references": ["https://counterstrikewiki.com/Defusing"],
+      "evidence_review": {"complete": true, "checked_on": "2026-10-08", "method": "Counter-Strike 2 Wiki page opened: Defuse Times section explicitly binds approximately 10 seconds to no kit and roughly 5 seconds to having a Defuse Kit. Curated text retains both conditions; exact output correctness still needs review."},
+      "passages": [{"id": "cs2-defuse", "text": "In Counter-Strike 2, bomb defusing takes five seconds with a defuse kit and ten seconds without a kit.", "source": "https://counterstrikewiki.com/Defusing", "title": "Curated oracle paraphrase: kit-specific defuse times", "metadata": {"evidence_kind": "source_checked_paraphrase"}}]
+    }
+  ]
+}
